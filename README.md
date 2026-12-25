@@ -1,5 +1,9 @@
 # Spell
-Top-down 2D duel. Open `index.html` in a browser; there is no build step.
+Top-down 2D duel of swords and rune spells, in medieval pixel art.
+
+**[Play it in your browser](https://bascodesoup.github.io/Spell/)**, against the bot, a friend on a controller, or a practice dummy.
+
+To run it yourself, open `index.html` in a browser; there is no build step.
 
 - `js/sim.js` fight rules, 60 steps a second, deterministic, no drawing or devices. Move numbers are in `MOVES`, tunable ones in `DEFAULTS`.
 - `js/bot.js` bot, `js/input.js` keyboard, mouse and controllers, `js/render.js` drawing, `js/audio.js` sound, `js/main.js` menus and loop.
