@@ -22,6 +22,7 @@
   let bits = [], words = [], pollen = [], ghosts = [], cracks = [];
   const look = [fresh(), fresh()];
   const view = { hitboxes: false };
+  let padL = 0, padR = 0; // room beside the arena for thumbs, on a phone held sideways
 
   function fresh() { return { flash: 0, trailX: 0, trailY: 0, walk: 0, trail: 0, trailMove: null, ang: 0, tx: 0, ty: 0 }; }
 
@@ -43,12 +44,14 @@
     cv.height = Math.round(h * dpr);
     const hud = document.getElementById("hud");
     const above = view.hud ? hud.offsetHeight + 8 : 12;
-    U0 = Math.min(w - 16, h - above - 12) / (ARENA_R * 2 + 2.6);
+    const thumbs = view.hud && document.body.classList.contains("touch") && innerWidth > innerHeight;
+    padL = thumbs ? 120 : 0; padR = thumbs ? 216 : 0;
+    U0 = Math.min(w - padL - padR - 16, h - above - 12) / (ARENA_R * 2 + 2.6);
     U = U0 * cam.z;
-    cx = w / 2;
+    cx = padL + (w - padL - padR) / 2;
     cy = above + (h - above - 12) / 2;
     view.playH = h - above - 12;
-    gx = Math.ceil(W / 2 / U0 + 1.5); gy = Math.ceil(Math.max(cy, H - cy) / U0 + 1.5); // half the painted ground, in units
+    gx = Math.ceil(Math.max(cx, W - cx) / U0 + 1.5); gy = Math.ceil(Math.max(cy, H - cy) / U0 + 1.5); // half the painted ground, in units
     const key = gx + "|" + gy;
     if (key !== groundKey) { ground = Scene.paint(gx * 2 * PPU, gy * 2 * PPU); groundKey = key; }
     low.width = Math.ceil((W / U0) * PPU) + 6;
@@ -66,7 +69,7 @@
     s.players.forEach((p, i) => { if (p.state === "cast" && p.t < Spell.CAST_FRAMES && !(gone[i] && p.runes[0] === 1)) { const o = Spell.spellStart(s, i); all.push([o.x, o.y, 0.4]); } });
     const box = (pts) => pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [99, 99, -99, -99]);
     const [x0, y0, x1, y1] = box(all);
-    const halfW = W / 2, up = cy - (view.hud ? cy - view.playH / 2 : 0), down = H - cy;
+    const halfW = (W - padL - padR) / 2, up = cy - (view.hud ? cy - view.playH / 2 : 0), down = H - cy;
     const fit = Math.min(halfW / ((x1 - x0) / 2 + 4), Math.min(up, down) / ((y1 - y0) / 2 + 3.4)) / U0;
     const want = Math.max(1, Math.min(ZOOM_MAX, fit));
     const ease = (rate) => 1 - Math.exp(-rate * dt);
@@ -82,8 +85,8 @@
     }
     U = U0 * cam.z;
     // Never look past the edge of the painted ground.
-    const mx = Math.max(0, gx - W / 2 / U - 0.6), top = -gy + cy / U + 0.6, bottom = gy - (H - cy) / U - 0.6;
-    cam.x = Math.max(-mx, Math.min(mx, cam.x));
+    const west = -gx + cx / U + 0.6, east = gx - (W - cx) / U - 0.6, top = -gy + cy / U + 0.6, bottom = gy - (H - cy) / U - 0.6;
+    cam.x = west > east ? 0 : Math.max(west, Math.min(east, cam.x));
     cam.y = top > bottom ? 0 : Math.max(top, Math.min(bottom, cam.y));
   }
 

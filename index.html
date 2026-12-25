@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Spell</title>
-<meta name="claude:search" content="A top-down 2D sword and magic fighting game for one or two players in a round walled clearing, drawn as medieval pixel art. Two knights stab, swing, dash and parry to break each other's posture, then cast spells built from four runes: origin, shape, path and element. Play against a computer opponent, a friend on a controller, or a practice dummy, with keyboard and mouse or a controller. Also known as a duel, versus or arena brawler game.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A top-down 2D sword and magic fighting game for one or two players in a round walled clearing, drawn as medieval pixel art. Two knights stab, swing, dash and parry to break each other's posture, then cast spells built from four runes: origin, shape, path and element. Play against a computer opponent, a friend on a controller, or a practice dummy, with keyboard and mouse, a controller, or touch controls on a phone. Also known as a duel, versus or arena brawler game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+24&family=Jersey+20&family=Alegreya+Sans:wght@500;700;800&display=swap">
 <style>
 :root{color-scheme:light;--paper:#f3e4bd;--paper2:#e2cc97;--ink:#2b2233;--wood:#6b3f2a;--wood2:#8f5a35;--red:#c8363a;--blue:#2f6fd0;--gold:#ffd257;--px:3px}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html,body{height:100%;height:100dvh}
 body{margin:0;background:#7fa648;color:var(--ink);font:500 17px/1.45 "Alegreya Sans",system-ui,sans-serif;display:flex;overflow:hidden}
 #stage{flex:1;height:100%;display:block;touch-action:none}
 body[data-screen=play] #stage{cursor:crosshair}
@@ -57,7 +57,7 @@ body:not([data-screen=menu]) #hud{display:grid}
 .opts{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:18px;line-height:22px;min-height:22px;margin-top:3px}
 .opts .go{color:var(--gold)}
 kbd{font-size:17px;font-weight:400;line-height:1;padding:1px 6px 2px;background:var(--paper);color:var(--ink);box-shadow:0 2px var(--ink)}
-#call{position:fixed;inset:34% 0 auto;text-align:center;font-size:120px;color:#fff6dc;-webkit-text-stroke:12px var(--ink);paint-order:stroke fill;pointer-events:none}
+#call{position:fixed;inset:34% 0 auto;text-align:center;font-size:min(120px,24vw,28vh);color:#fff6dc;-webkit-text-stroke:.1em var(--ink);paint-order:stroke fill;pointer-events:none}
 body[data-screen=menu] #call{display:none}
 .sheet{position:fixed;inset:0;display:none;place-items:center;padding:20px;overflow-y:auto;background:rgba(43,34,51,.5)}
 .sheet>div{background:var(--paper);padding:22px;width:min(600px,100%);display:grid;gap:12px;border:6px solid var(--wood);outline:3px solid var(--ink);box-shadow:inset 0 0 0 3px var(--paper2)}
@@ -80,6 +80,55 @@ input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--red)}
  #hud .mute{display:none}
  .runes b{font-size:13px}.who{font-size:17px;white-space:nowrap}.opts{font-size:15px}
 }
+/* touch controls: a panel below the arena when upright, over its corners when sideways */
+#touch{display:none;position:fixed;inset:auto 0 0;height:calc(216px + env(safe-area-inset-bottom));padding:0 calc(8px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) env(safe-area-inset-left);background:var(--wood);border-top:3px solid var(--ink);box-shadow:inset 0 3px var(--wood2);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body.touch:not([data-screen=menu]) #touch{display:flex;align-items:flex-end}
+body.touch:not([data-screen=menu]){overflow:hidden}
+#stick{position:relative;flex:1;height:100%}
+#stick i{position:absolute;left:50%;top:54%;width:112px;height:112px;margin:-56px;background:rgba(43,34,51,.35);border:3px solid var(--ink);box-shadow:inset 0 0 0 3px rgba(255,246,220,.45)}
+#stick b{position:absolute;inset:27px;background:var(--paper2);border:3px solid var(--ink);box-shadow:inset 0 3px #fff6dc,inset 0 -3px #b9975c}
+#pads{position:relative;z-index:1;width:214px;display:grid;grid-template-columns:78px 1fr;gap:10px;align-items:end}
+#touch button{min-width:0;padding:0;margin:0;font-size:22px;line-height:1;touch-action:none}
+#touch button.down{transform:translateY(3px);filter:brightness(.88)}
+#runes{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;height:68px}
+#touch #runes button{font-size:16px;background:var(--paper);height:68px}
+#touch #runes .casting{background:var(--gold)}
+#touch #runes .el1{background:#2a62c0;color:#fff}#touch #runes .el2{background:#b03a18;color:#fff}#touch #runes .el3{background:#1f6b3f;color:#fff}#touch #runes .el4{background:#6b3fa8;color:#fff}
+#touch #runes .casting[class*=el]{outline:4px solid var(--gold);outline-offset:-4px}
+#touch #runes #t-cast{display:none;grid-column:1/-1;font-size:28px;background:var(--gold)}
+#runes.ready .rune{display:none}#touch #runes.ready #t-cast{display:block}
+#dmg{display:block;font-size:16px;margin-top:3px}
+#t-dodge{height:78px}
+#touch #t-attack{height:104px;font-size:26px;position:relative;overflow:hidden}
+#t-attack small{display:block;font-size:16px;margin-top:4px}
+#t-attack::before{content:"";position:absolute;inset:0;background:#7d1a2e;transform:scaleY(0);transform-origin:0 100%}
+#t-attack.down::before{transform:none;transition:transform .2s linear}
+#t-attack span{position:relative}
+body:not(.touch) .bytouch,body.touch .bykeys{display:none!important}
+body.touch .opts{display:none}
+body.touch #hud{gap:8px;padding:calc(3px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 5px calc(8px + env(safe-area-inset-left))}
+body.touch .who{font-size:17px;white-space:nowrap}
+body.touch .bar{height:15px}body.touch .bar.p{height:10px}
+body.touch .runes{margin-top:3px;gap:3px}body.touch .runes b{font-size:14px;line-height:16px}
+@media(max-width:420px){body.touch .runes{gap:2px}body.touch .runes b{font-size:12.5px}}
+body.touch #pause{padding:0;width:44px;font-size:0}
+#pause::after{content:""}
+body.touch #pause::after{content:"II";font-size:24px}
+@media(orientation:portrait){
+ body.touch:not([data-screen=menu]) #stage{flex:none;height:calc(100% - 216px - env(safe-area-inset-bottom))}
+ body.touch:not([data-screen=menu]){flex-direction:column}
+}
+@media(orientation:landscape){
+ #touch{height:240px;background:none;border:0;box-shadow:none;pointer-events:none}
+ #stick{flex:none;width:44%;height:100%;pointer-events:auto}
+ #stick i{left:calc(76px + env(safe-area-inset-left));top:62%}
+ #pads{margin-left:auto;pointer-events:auto}
+}
+@media(max-width:480px){#sliders{grid-template-columns:1fr}}
+@media(max-height:500px){
+ #menu{padding:14px 18px;gap:10px}#menu h1{font-size:56px}
+ .sheet{padding:10px}
+}
 </style>
 </head>
 <body data-screen="menu">
@@ -93,7 +142,7 @@ input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--red)}
   <div class="row"><button id="go-two" data-play="two">Two players</button><button id="go-practice" data-play="practice">Practice</button></div>
   <div id="note" role="status"></div>
   <h2>Controls</h2>
-  <table>
+  <table class="bykeys">
     <thead><tr><th></th><th>Keyboard</th><th>Controller</th></tr></thead>
     <tbody>
       <tr><th>Move</th><td>WASD</td><td>Left stick</td></tr>
@@ -105,6 +154,18 @@ input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--red)}
       <tr><th>Runes</th><td>1, 2, 3, 4</td><td>Left bumper + A, X, Y, B</td></tr>
       <tr><th>Cast</th><td>F</td><td>B</td></tr>
       <tr><th>Pause</th><td>Esc</td><td>Start</td></tr>
+    </tbody>
+  </table>
+  <table class="bytouch">
+    <tbody>
+      <tr><th>Move</th><td>Left thumb, anywhere on the left</td></tr>
+      <tr><th>Aim</th><td>Always at your opponent</td></tr>
+      <tr><th>Light</th><td>Tap Attack</td></tr>
+      <tr><th>Heavy</th><td>Hold Attack</td></tr>
+      <tr><th>Counter</th><td>Move back and tap Attack. Always the light one</td></tr>
+      <tr><th>Dash</th><td>Dodge while moving</td></tr>
+      <tr><th>Parry</th><td>Dodge standing still</td></tr>
+      <tr><th>Spell</th><td>Tap four runes, then Cast</td></tr>
     </tbody>
   </table>
   <h2>Building a spell</h2>
@@ -135,14 +196,22 @@ input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--red)}
     <li><b>Wall:</b> anyone knocked hard into the wall is stunned for a second, once per combo.</li>
     <li><b>After-lag:</b> every swing leaves you open, heavies longest. A dash can cut the last part short, but you can't attack out of that dash unless it dodges a blow at the last moment.</li>
   </ul>
-  <p>In two players, player 1 uses keyboard and mouse and player 2 a controller. With two controllers, each takes one.</p>
+  <p class="bykeys">In two players, player 1 uses keyboard and mouse and player 2 a controller. With two controllers, each takes one.</p>
   <div class="row"><button class="mute" id="mute1">Sound on</button><claude-share></claude-share></div>
 </section>
 <canvas id="stage" aria-label="The arena"></canvas>
 <div id="hud">
   <div class="a"><div class="who"><span id="nameA">You</span><span>Wins <span id="winA">0</span></span></div><div class="bar"><i id="ghA" class="gh"></i><i id="hpA"></i></div><div class="bar p"><i id="poA"></i></div><div class="runes" id="runA"></div><div class="opts" id="optA"></div></div>
-  <button id="pause">Pause</button>
+  <button id="pause" aria-label="Pause">Pause</button>
   <div class="b"><div class="who"><span id="nameB">Bot</span><span>Wins <span id="winB">0</span></span></div><div class="bar"><i id="ghB" class="gh"></i><i id="hpB"></i></div><div class="bar p"><i id="poB"></i></div><div class="runes" id="runB"></div><div class="opts" id="optB"></div></div>
+</div>
+<div id="touch">
+  <div id="stick"><i><b></b></i></div>
+  <div id="pads">
+    <div id="runes"><button class="rune" data-do="rune 1" tabindex="-1">Caster</button><button class="rune" data-do="rune 2" tabindex="-1">Behind</button><button class="rune" data-do="rune 3" tabindex="-1">Clone</button><button class="rune" data-do="rune 4" tabindex="-1">Middle</button><button id="t-cast" data-do="cast" tabindex="-1">Cast<span id="dmg"></span></button></div>
+    <button id="t-dodge" data-do="dodge" tabindex="-1">Dodge</button>
+    <button id="t-attack" class="main" data-do="light" tabindex="-1"><span>Attack<small>hold: heavy</small></span></button>
+  </div>
 </div>
 <div id="call" aria-live="polite"></div>
 <div class="sheet" id="paused"><div>

@@ -72,15 +72,20 @@
   const broken = (who) => { hush(who, "swing", 0.04); hush(who, "hum", 0.06); hush(who, "cast", 0.06); };
 
   const PEAK = { swingLight: 0.1, stabLight: 0.1, swingHeavy: 0.18, stabHeavy: 0.16 }; // when each swing is loudest
+  function swing(e, m) {
+    const name = (m.shape === "stab" ? "stab" : "swing") + (m.heavy ? "Heavy" : "Light");
+    start(name, { at: (m.su + 1 - (e.t || 0)) / 60 - PEAK[name], who: e.who, slot: "swing", steady: true });
+  }
   const sounds = {
     attack: (e) => {
       const m = Spell.MOVES[e.move];
       hush(e.who, "hum", 0.06);
       if (m.shape === "counter") return start("guard");
       start(m.heavy ? "gripHeavy" : "gripLight"); // the wind-up can be heard before the blow
-      const name = (m.shape === "stab" ? "stab" : "swing") + (m.heavy ? "Heavy" : "Light");
-      start(name, { at: (m.su + 1) / 60 - PEAK[name], who: e.who, slot: "swing", steady: true });
+      if (e.hold) return hush(e.who, "swing", 0.04); // not clear yet if this is a light or a heavy
+      swing(e, m);
     },
+    loose: (e) => swing(e, Spell.MOVES[e.move]),
     dash: (e) => { hush(e.who, "hum", 0.06); start("dash", { wet: 0.06 }); },
     parryStart: (e) => { hush(e.who, "hum", 0.06); start("guard"); },
     hit: (e) => { broken(e.target); start(e.heavy ? "hitHeavy" : "hitLight", { x: e.x }); },

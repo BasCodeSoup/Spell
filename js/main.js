@@ -81,10 +81,11 @@
     prev = s.players.map((p) => ({ x: p.x, y: p.y }));
     const P = s.players;
     let ins;
+    const foe = Spell.hidden(s, P[1]) ? null : P[1];
     if (mode === "demo") ins = [bots[0](s, 0), bots[1](s, 1)];
-    else if (mode === "bot") ins = [Input.read("solo", P[0], View.toScreen), bots[1](s, 1)];
-    else if (mode === "practice") ins = [Input.read("solo", P[0], View.toScreen), $("spar").checked ? sparring(s) : Spell.NO_INPUT];
-    else ins = [Input.read("p1", P[0], View.toScreen), Input.read("p2", P[1], View.toScreen)];
+    else if (mode === "bot") ins = [Input.read("solo", P[0], View.toScreen, foe), bots[1](s, 1)];
+    else if (mode === "practice") ins = [Input.read("solo", P[0], View.toScreen, foe), $("spar").checked ? sparring(s) : Spell.NO_INPUT];
+    else ins = [Input.read("p1", P[0], View.toScreen, foe), Input.read("p2", P[1], View.toScreen)];
     Spell.step(s, ins);
     View.react(s);
     for (const e of s.events) {
@@ -139,14 +140,28 @@
   function runeBar(p, i) {
     const human = i === 0 || mode === "two";
     const pad = mode === "two" ? (i === 1 || Input.padCount() > 1) : Input.device() === "pad";
-    const key = [p.runes, p.state === "rune" ? p.rune : 0, pad].join("|");
+    const touch = i === 0 && Input.device() === "touch";
+    const key = [p.runes, p.state === "rune" ? p.rune : 0, pad, touch].join("|");
     if (key === shown[i]) return;
     shown[i] = key;
     const n = p.runes.length, casting = p.state === "rune" ? p.rune : 0;
     $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? r.options[p.runes[k] - 1] : r.name}</b>`).join("");
+    if (i === 0) runeButtons(n, casting);
     const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
-    $("opt" + "AB"[i]).innerHTML = !human ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
+    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
       : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : ""}"><kbd>${keys[k]}</kbd> ${o}</span>`).join("");
+  }
+
+  // On a phone the four rune buttons always name the next rune, and make way for Cast.
+  function runeButtons(n, casting) {
+    const ready = n === 4 && !casting;
+    $("runes").classList.toggle("ready", ready);
+    if (ready) $("dmg").textContent = Math.round(Spell.spellDamage(s, s.players[0].runes)) + " damage";
+    else for (const b of $("runes").querySelectorAll(".rune")) {
+      const v = +b.dataset.do.split(" ")[1];
+      b.textContent = Spell.RUNES[n % 4].options[v - 1];
+      b.className = `rune${n % 4 === 3 ? " el" + v : ""}${casting === v ? " casting" : ""}${b.classList.contains("down") ? " down" : ""}`;
+    }
   }
 
   function levels() { for (const b of document.querySelectorAll("[data-level]")) b.setAttribute("aria-pressed", b.dataset.level === level); }
@@ -186,10 +201,13 @@
     if (e.code === "Enter" && screen === "over" && e.target.tagName !== "BUTTON") play(mode);
   });
   addEventListener("blur", () => { if (screen === "play" && mode !== "two") show("pause"); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && screen === "play") show("pause"); });
   addEventListener("gamepadconnected", () => note("Controller connected."));
 
   View.init($("stage"));
   Input.attach($("stage"));
+  Input.attachTouch($("touch"));
+  Input.changed = () => { shown = ["", ""]; View.resize(); };
   levels(); sound(); sliders();
   show("menu");
   Spell.debug = { get state() { return s; }, get screen() { return screen; } };

@@ -6,7 +6,7 @@ Top-down 2D duel of swords and rune spells, in medieval pixel art.
 To run it yourself, open `index.html` in a browser; there is no build step.
 
 - `js/sim.js` fight rules, 60 steps a second, deterministic, no drawing or devices. Move numbers are in `MOVES`, tunable ones in `DEFAULTS`.
-- `js/bot.js` bot, `js/input.js` keyboard, mouse and controllers, `js/render.js` drawing, `js/synth.js` makes the sound effects from noise and struck tones (no recordings), `js/audio.js` plays them, `js/main.js` menus and loop.
+- `js/bot.js` bot, `js/input.js` keyboard, mouse, touch and controllers, `js/render.js` drawing, `js/synth.js` makes the sound effects from noise and struck tones (no recordings), `js/audio.js` plays them, `js/main.js` menus and loop.
 - The pixel art is drawn in code, 16 art pixels per unit of the arena: `js/pixels.js` pixel buffer and sprite cache, `js/scene.js` meadow, wall and surroundings, `js/sprites.js` knights, swords, spells and ground effects. `js/render.js` puts it together and scales it up.
 - `archive/` holds the page and renderer from before the pixel art.
 - Tests: `node --test tests/sim.test.mjs`

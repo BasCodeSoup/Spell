@@ -417,3 +417,38 @@ test("a heavy into the wall stuns for one second, once per combo; lights, dashes
   s = near(); s.players[0].x = 0; s.players[1].x = 10;
   assert.equal(has(run(s, 60, { 0: [{}, { dodge: true, mx: 1 }] }, [{}, { mx: 1 }]), "wall").length, 0);
 });
+
+// One attack button: the finger is down from frame 0 for `down` frames.
+function touch(gap, down, dir = {}, from = 0) {
+  const s = fight(gap), ev = [];
+  for (let f = 0; f < 90; f++) {
+    const n = f - from;
+    S.step(s, [inp({ ...(n === 0 && dir), light: n === 0, hold: n >= 0 && n < down }), inp({}, -1)]);
+    ev.push(...s.events.map((e) => ({ ...e, f })));
+  }
+  return ev;
+}
+
+test("on touch a tap is the light and a hold the heavy, each as fast as with two buttons", () => {
+  for (const [gap, dir, name] of [[1.9, {}, "Swing"], [2.6, { mx: 1 }, "Stab"], [1.6, { my: 1 }, "Right"], [1.6, { my: -1 }, "Left"]]) {
+    for (const [down, kind, key] of [[1, "light", "light"], [6, "light", "light"], [30, "heavy", "heavy"], [12, "heavy", "heavy"]]) {
+      const got = has(touch(gap, down, dir), "hit")[0];
+      const want = has(run(fight(gap), 60, { 0: [{ ...dir, [key]: true }] }), "hit")[0];
+      assert.equal(got.move, kind + name);
+      assert.equal(got.f, want.f, `${got.move} held ${down}`);
+    }
+    const late = has(touch(gap, 11, dir), "hit")[0]; // a slow tap still is a light, at most 3 frames later
+    assert.ok(late.move === "light" + name && late.f <= 13, late.move + late.f);
+  }
+});
+
+test("on touch backwards is always the light counter, and a hold goes on into the heavy of a combo", () => {
+  const back = has(touch(3, 40, { mx: -1 }), "attack");
+  assert.deepEqual(back.map((e) => e.move), ["lightCounter"]);
+  const s = fight(1.5), hits = [];
+  for (let f = 0; f < 80; f++) {
+    S.step(s, [inp({ light: f === 0 || f === 14, hold: f < 3 || f >= 14 }), inp({}, -1)]);
+    hits.push(...s.events.filter((e) => e.type === "hit").map((e) => e.move));
+  }
+  assert.deepEqual(hits, ["lightSwing", "heavySwing"]);
+});

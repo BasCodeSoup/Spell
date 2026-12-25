@@ -100,6 +100,7 @@
   const WALL_SPEED = 9; // knockback faster than this into the wall stuns; light hits stay under it
   const WALL_STUN = 60; // one second
   const HOP_FRAMES = 8;
+  const HOLD_FRAMES = 12; // one-button attack: held this long it becomes a heavy, let go sooner it stays a light
   const COMBO_HEAD_START = 9; // a heavy out of a landed light skips this much wind-up
   const DASH_FRAMES = 11;
   const DASH_SAFE = 8; // frames of the dash that cannot be hit
@@ -117,7 +118,7 @@
       hp: 100, posture: 100 /* 100 is steady, 0 is broken; the bar on screen shows 100 minus this */, sinceHit: 999,
       state: "free", t: 0, move: null, resolved: false, landed: -1, attackId: 0, side: 1,
       dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, sinceDash: 99, noAttack: 0,
-      stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0,
+      stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0, hold: 0, wait: 0,
       runes: [], rune: 0, bufRune: 0, clone: null, shockCd: 0,
     };
   }
@@ -134,7 +135,7 @@
     };
   }
 
-  const NO_INPUT = { mx: 0, my: 0, ax: 0, ay: 0, light: false, heavy: false, dodge: false, rune: 0, cast: false };
+  const NO_INPUT = { mx: 0, my: 0, ax: 0, ay: 0, light: false, heavy: false, dodge: false, rune: 0, cast: false, hold: false /* the one attack button is down */ };
 
   const recovery = (s, m) => Math.round(m.rec * s.cfg.lag);
 
@@ -175,7 +176,8 @@
     p.attackId++;
     p.side = -p.side;
     p.buf = null;
-    s.events.push({ type: "attack", who: i, move: name });
+    p.wait = 0;
+    s.events.push({ type: "attack", who: i, move: name, t: 0, hold: p.hold > 0 });
   }
 
   function startDash(s, p, i, inp, fromLag) {
@@ -188,6 +190,25 @@
     p.lagDash = fromLag;
     p.buf = null;
     s.events.push({ type: "dash", who: i });
+  }
+
+  const undecided = (p) => p.hold > 0 && stage(p) === "start" && !MOVES[p.move].heavy && MOVES[p.move].shape !== "counter";
+
+  // Touch has one attack button. A press starts the light at once, so nothing waits for the
+  // finger to lift; while it stays down the blow doesn't land, and after HOLD_FRAMES the same
+  // wind-up carries on as the heavy. Both take exactly as long as with two buttons.
+  // Backwards it is always the light counter: its parry window opens at the press.
+  function holding(s, p, i, down) {
+    if (!down) {
+      if (undecided(p)) s.events.push({ type: "loose", who: i, move: p.move, t: p.t });
+      p.hold = 0;
+    } else if (++p.hold === HOLD_FRAMES) {
+      if (undecided(p)) {
+        p.move = p.move === "lunge" ? "spin" : p.move.replace("light", "heavy");
+        p.t += p.wait + (p.chain > 1 ? COMBO_HEAD_START : 0);
+        s.events.push({ type: "attack", who: i, move: p.move, t: p.t });
+      } else if (!(p.state === "attack" && p.t <= p.hold)) { p.buf = "heavy"; p.bufAge = 0; }
+    }
   }
 
   function think(s, p, i, inp) {
@@ -203,7 +224,7 @@
         const heavy = p.buf === "heavy", chain = p.chain;
         startAttack(s, p, i, inp, heavy, false);
         p.chain = chain + 1;
-        if (heavy && MOVES[p.move].shape !== "counter") p.t = COMBO_HEAD_START;
+        if (heavy && MOVES[p.move].shape !== "counter") p.t = s.events[s.events.length - 1].t = COMBO_HEAD_START;
         return;
       }
       if (p.t >= m.su + m.ac + recovery(s, m)) setState(p, "free");
@@ -296,7 +317,7 @@
         tx = inp.mx * s.cfg.move * 0.3;
         ty = inp.my * s.cfg.move * 0.3;
       }
-      if (m.shape !== "counter" && p.t >= m.su - 3 && st !== "lag") {
+      if (m.shape !== "counter" && p.t >= m.su - 3 && st !== "lag" && !undecided(p)) { // the step forward waits until it is clear which blow it is
         const slide = m.off ? m.off * m.slide : 0;
         tx = p.fx * m.step - p.fy * slide;
         ty = p.fy * m.step + p.fx * slide;
@@ -758,12 +779,14 @@
       if (press) { p.buf = press; p.bufAge = 0; if (n.rune) p.bufRune = n.rune; }
       else if (p.buf === "rune" && p.state === "rune") p.bufAge = 0; // the next rune waits for this one
       else if (p.buf && s.freeze <= 0 && ++p.bufAge > BUFFER) p.buf = null;
+      holding(s, p, i, n.hold);
     }
     if (s.freeze > 0) { s.freeze--; return s; }
 
     for (let i = 0; i < 2; i++) {
       const p = P[i];
-      p.t++;
+      if (undecided(p) && p.t === MOVES[p.move].su - 1) p.wait++;
+      else p.t++;
       p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++;
       think(s, p, i, ins[i]);
     }

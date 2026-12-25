@@ -1,4 +1,4 @@
-// Turns keyboard, mouse and controllers into the plain inputs the simulation takes.
+// Turns keyboard, mouse, touch and controllers into the plain inputs the simulation takes.
 (function () {
   const Spell = window.Spell;
   const keys = new Set();
@@ -6,7 +6,15 @@
   const mouse = { x: 0, y: 0, moved: false };
   const pads = {}; // previous button states, by controller slot
   let padBlocked = false;
-  let lastDevice = "keys";
+  let lastDevice = matchMedia("(hover: none) and (pointer: coarse)").matches ? "touch" : "keys";
+  const stick = { id: null, x: 0, y: 0, mx: 0, my: 0 }; // the thumb on the left
+  let attackId = null; // the finger on the attack button
+  function use(device) {
+    if (device === lastDevice) return;
+    lastDevice = device;
+    document.body.classList.toggle("touch", device === "touch");
+    if (Input.changed) Input.changed();
+  }
 
   const typing = (e) => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName);
 
@@ -15,7 +23,7 @@
     if (!Input.playing) return;
     if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit2", "Digit3", "Digit4", "KeyF"].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    lastDevice = "keys";
+    use("keys");
     keys.add(e.code); // physical keys, so WASD sits in the same place on every layout
     if (e.code === "Space") pressed.dodge = true;
     if (e.code === "KeyF") pressed.cast = true;
@@ -31,17 +39,75 @@
       mouse.y = e.clientY - b.top;
       mouse.moved = true;
     };
-    addEventListener("pointermove", place);
+    addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") place(e); });
     canvas.addEventListener("mousedown", (e) => {
-      if (!Input.playing) return;
+      if (!Input.playing || performance.now() - lastTouch < 1000) return; // a tap also reports a mouse click
       e.preventDefault();
       window.focus();
-      lastDevice = "keys";
+      use("keys");
       place(e);
       if (e.button === 0) pressed.light = true;
       if (e.button === 2) pressed.heavy = true;
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  // ---- touch: a stick under the left thumb, buttons under the right ----
+  let lastTouch = -9999;
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") { lastTouch = performance.now(); use("touch"); } }, true);
+
+  function attachTouch(box) {
+    const zone = box.querySelector("#stick"), base = zone.querySelector("i"), knob = base.querySelector("b"), R = 46;
+    const down = new Map(); // finger -> the button it is on
+    const drop = () => { stick.id = null; stick.mx = stick.my = 0; base.style.cssText = knob.style.cssText = ""; };
+    const place = (e) => {
+      let dx = e.clientX - stick.x, dy = e.clientY - stick.y;
+      const l = Math.hypot(dx, dy);
+      if (l > R) { stick.x += dx * (1 - R / l); stick.y += dy * (1 - R / l); dx *= R / l; dy *= R / l; } // the base follows a thumb that wanders
+      const b = zone.getBoundingClientRect();
+      base.style.cssText = `left:${stick.x - b.left}px;top:${stick.y - b.top}px`;
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+      [stick.mx, stick.my] = vec(dx / R, dy / R, 0.25);
+    };
+    const lift = (e) => {
+      if (e.pointerId === stick.id) drop();
+      const b = down.get(e.pointerId);
+      if (b) { down.delete(e.pointerId); b.classList.remove("down"); }
+      if (e.pointerId === attackId) attackId = null;
+    };
+    box.addEventListener("pointerdown", (e) => {
+      if (!Input.playing) return;
+      const b = e.target.closest("[data-do]");
+      if (b) {
+        const [what, n] = b.dataset.do.split(" ");
+        pressed[what] = n ? +n : true;
+        if (what === "light") attackId = e.pointerId;
+        b.classList.add("down");
+        down.set(e.pointerId, b);
+      } else if (e.target.closest("#stick") && stick.id === null) {
+        stick.id = e.pointerId; stick.x = e.clientX; stick.y = e.clientY;
+        place(e);
+      }
+    });
+    addEventListener("pointermove", (e) => { if (e.pointerId === stick.id) place(e); });
+    addEventListener("pointerup", lift);
+    addEventListener("pointercancel", lift);
+    // No zooming, scrolling, text selection or long-press menus while playing.
+    box.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    box.addEventListener("contextmenu", (e) => e.preventDefault());
+    letGo = () => { drop(); attackId = null; for (const b of down.values()) b.classList.remove("down"); down.clear(); };
+  }
+  let letGo = () => {};
+
+  // One thumb steers, so the aim is always on the opponent. In steam it stays where it was.
+  function readTouch(me, foe) {
+    const out = Object.assign({}, Spell.NO_INPUT, { mx: stick.mx, my: stick.my, hold: attackId !== null }, pressed);
+    pressed = {};
+    if (foe) {
+      const dx = foe.x - me.x, dy = foe.y - me.y, l = Math.hypot(dx, dy);
+      if (l > 0.01) { out.ax = q(dx / l); out.ay = q(dy / l); }
+    }
+    return out;
   }
 
   function padList() {
@@ -91,16 +157,16 @@
     else {
       out.dodge = hit(0); out.cast = hit(1); out.light = hit(2); out.heavy = hit(3);
     }
-    if (now.some(Boolean) || out.mx || out.my || ax || ay) lastDevice = "pad";
+    if (now.some(Boolean) || out.mx || out.my || ax || ay) use("pad");
     return out;
   }
 
   // who: "p1", "p2" or "solo" (one person, whichever device they pick up)
-  function read(who, me, toScreen) {
+  function read(who, me, toScreen, foe) {
     const list = padList();
     if (who === "p2") return list.length ? readPad(list[list.length > 1 ? 1 : 0]) : Spell.NO_INPUT;
     const pad = who === "solo" ? list[0] : list.length > 1 ? list[0] : null;
-    const k = readKeys(me, toScreen);
+    const k = lastDevice === "touch" ? readTouch(me, foe) : readKeys(me, toScreen);
     if (!pad) return k;
     const p = readPad(pad);
     return lastDevice === "pad" ? p : k;
@@ -120,10 +186,12 @@
     return out;
   }
 
+  document.body.classList.toggle("touch", lastDevice === "touch");
+
   const Input = (Spell.Input = {
-    playing: false, device: () => lastDevice, attach, read, menuPress,
+    playing: false, device: () => lastDevice, changed: null, attach, attachTouch, read, menuPress,
     padCount: () => padList().length,
     padBlocked: () => { padList(); return padBlocked; },
-    clear() { pressed = {}; keys.clear(); for (const p of padList()) pads[p.index] = p.buttons.map((b) => b.pressed); },
+    clear() { pressed = {}; keys.clear(); letGo(); for (const p of padList()) pads[p.index] = p.buttons.map((b) => b.pressed); },
   });
 })();
