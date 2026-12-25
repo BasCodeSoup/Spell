@@ -1,0 +1,197 @@
+// Menus, the match loop and the health bars.
+(function () {
+  const Spell = window.Spell, { Input, View, Sound } = Spell;
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem("spell." + k)); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("spell." + k, JSON.stringify(v)); } catch (e) { /* private window */ } },
+  };
+
+  const TUNE = [
+    ["move", "Walking speed", 3, 9, 0.1], ["dash", "Dash length", 1, 5, 0.1], ["lag", "After-lag", 0.4, 2, 0.05], ["escape", "Dash escape opens at", 0, 1, 0.05],
+    ["stun", "Ministun", 0.5, 2, 0.05], ["knock", "Knockback", 0.4, 2, 0.05], ["postureHit", "Posture build-up per hit", 0.4, 2.5, 0.05],
+    ["regen", "Posture drain", 2, 40, 1], ["parry", "Parry window", 4, 20, 1], ["hitstop", "Impact freeze", 0, 2, 0.05], ["damage", "Sword health damage", 0, 5, 0.1],
+    ["rune", "Rune time", 10, 90, 1], ["spell", "Spell damage", 0.4, 2, 0.05], ["floor", "Ground effect time", 0.3, 2.5, 0.05],
+  ];
+
+  let cfg = Object.assign({}, Spell.DEFAULTS, store.get("tune", {}));
+  if (store.get("lagVersion", 1) < 2) { // the standard after-lag grew, so an old setting would count double
+    cfg.lag = 1;
+    store.set("tune", cfg);
+    store.set("lagVersion", 2);
+  }
+  if (store.get("tuneVersion", 1) < 2) { // runes got slower; the old standard may be saved as if it were a choice
+    if (cfg.rune === 40) cfg.rune = Spell.DEFAULTS.rune;
+    store.set("tune", cfg);
+    store.set("tuneVersion", 2);
+  }
+  let level = store.get("level", "normal");
+  let muted = store.get("muted", false);
+  let shown = ["", ""];
+  let mode = "demo", s, prev, bots = [], wins = [0, 0], screen = "menu", acc = 0, last = 0, ghostHp = [100, 100];
+
+  // A practice partner that walks up and attacks every two seconds, to learn parries on.
+  function sparring(s) {
+    const [a, b] = s.players, dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1;
+    const out = Object.assign({}, Spell.NO_INPUT, { ax: dx / d, ay: dy / d });
+    const beat = s.frame % 120, close = d < 1.9;
+    if (!close && beat < 100) { out.mx = dx / d; out.my = dy / d; }
+    if (beat === 100 && d < 3.2) { out[Math.floor(s.frame / 120) % 2 ? "heavy" : "light"] = true; if (!close) { out.mx = dx / d; out.my = dy / d; } }
+    return out;
+  }
+
+  function begin(m) {
+    if (m !== mode) wins = [0, 0];
+    mode = m;
+    s = Spell.create({ cfg, practice: m === "practice" });
+    prev = s.players.map((p) => ({ x: p.x, y: p.y }));
+    const seed = (Math.random() * 1e9) | 0;
+    bots = m === "demo" ? [Spell.makeBot("normal", seed), Spell.makeBot("normal", seed + 1)] : m === "bot" ? [null, Spell.makeBot(level, seed)] : [];
+    ghostHp = [100, 100];
+    acc = 0;
+    View.reset();
+    Input.clear();
+  }
+
+  function play(m) {
+    if (m === "two" && !Input.padCount()) return note(Input.padBlocked() ? "This page isn't allowed to read controllers." : "Two players needs a controller. Connect one and press any button on it.");
+    Sound.unlock();
+    begin(m);
+    shown = ["", ""];
+    $("nameA").textContent = m === "two" ? "Player 1" : "You";
+    $("nameB").textContent = m === "two" ? "Player 2" : m === "practice" ? "Dummy" : "Bot, " + level;
+    show("play");
+    document.activeElement && document.activeElement.blur();
+    window.focus();
+  }
+
+  function show(name) {
+    screen = name;
+    document.body.dataset.screen = name;
+    Input.playing = name === "play";
+    Input.clear();
+    View.view.hud = name !== "menu";
+    View.resize();
+    if (name === "menu") begin("demo");
+    if (name === "pause") $("resume").focus();
+  }
+  const note = (t) => { $("note").textContent = t; };
+
+  function tick() {
+    prev = s.players.map((p) => ({ x: p.x, y: p.y }));
+    const P = s.players;
+    let ins;
+    if (mode === "demo") ins = [bots[0](s, 0), bots[1](s, 1)];
+    else if (mode === "bot") ins = [Input.read("solo", P[0], View.toScreen), bots[1](s, 1)];
+    else if (mode === "practice") ins = [Input.read("solo", P[0], View.toScreen), $("spar").checked ? sparring(s) : Spell.NO_INPUT];
+    else ins = [Input.read("p1", P[0], View.toScreen), Input.read("p2", P[1], View.toScreen)];
+    Spell.step(s, ins);
+    View.react(s);
+    for (const e of s.events) {
+      if (mode !== "demo") Sound.play(e);
+      if (e.type === "over" && mode !== "demo" && e.winner >= 0) wins[e.winner]++;
+    }
+    if (s.phase === "over") {
+      if (mode === "demo" && s.timer > 120) begin("demo");
+      else if (mode !== "demo" && s.timer === 70) {
+        const w = s.winner;
+        $("result").textContent = w < 0 ? "Both fall" : mode === "two" ? `Player ${w + 1} wins` : w === 0 ? "You win" : "You lose";
+        show("over");
+      }
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000 || 0);
+    last = now;
+    const press = Input.menuPress();
+    if (press.start && screen === "play") show("pause");
+    else if (press.start && screen === "pause") show("play");
+    else if (press.a && screen === "over") return play(mode);
+    if (screen !== "pause") {
+      const slow = s.phase === "over" && s.timer < 40 ? 0.35 : 1; // let the last blow land
+      acc += dt * slow;
+      while (acc >= 1 / 60) { acc -= 1 / 60; tick(); if (screen === "pause") break; }
+    }
+    View.draw(s, prev, s.freeze > 0 ? 1 : Math.min(1, acc * 60), screen === "pause" ? 0 : dt);
+    bars(dt);
+  }
+
+  function bars(dt) {
+    s.players.forEach((p, i) => {
+      const k = "AB"[i];
+      if (p.state !== "stun") ghostHp[i] = Math.max(p.hp, ghostHp[i] - dt * 45);
+      if (p.hp > ghostHp[i]) ghostHp[i] = p.hp;
+      $("hp" + k).style.transform = `scaleX(${p.hp / 100})`;
+      $("gh" + k).style.transform = `scaleX(${ghostHp[i] / 100})`;
+      $("po" + k).style.transform = `scaleX(${1 - p.posture / 100})`;
+      $("po" + k).classList.toggle("high", p.posture < 30);
+      const w = String(wins[i]);
+      if ($("win" + k).textContent !== w) $("win" + k).textContent = w;
+    });
+    if (mode !== "demo") s.players.forEach(runeBar);
+    const call = s.phase === "ready" && mode !== "demo" ? "Ready" : s.phase === "fight" && s.frame < 100 && mode !== "demo" ? "Fight" : "";
+    if ($("call").textContent !== call) $("call").textContent = call;
+  }
+
+  // The finished runes, and for a person the four choices for the next one.
+  function runeBar(p, i) {
+    const human = i === 0 || mode === "two";
+    const pad = mode === "two" ? (i === 1 || Input.padCount() > 1) : Input.device() === "pad";
+    const key = [p.runes, p.state === "rune" ? p.rune : 0, pad].join("|");
+    if (key === shown[i]) return;
+    shown[i] = key;
+    const n = p.runes.length, casting = p.state === "rune" ? p.rune : 0;
+    $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? r.options[p.runes[k] - 1] : r.name}</b>`).join("");
+    const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
+    $("opt" + "AB"[i]).innerHTML = !human ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
+      : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : ""}"><kbd>${keys[k]}</kbd> ${o}</span>`).join("");
+  }
+
+  function levels() { for (const b of document.querySelectorAll("[data-level]")) b.setAttribute("aria-pressed", b.dataset.level === level); }
+  function sound() { Sound.mute(muted); for (const b of document.querySelectorAll(".mute")) b.textContent = muted ? "Sound off" : "Sound on"; }
+  function sliders() {
+    $("sliders").innerHTML = TUNE.map(([k, name, lo, hi, st]) => `<label for="t-${k}">${name}<output id="o-${k}">${+cfg[k].toFixed(2)}</output><input id="t-${k}" type="range" min="${lo}" max="${hi}" step="${st}" value="${cfg[k]}"></label>`).join("");
+    for (const [k] of TUNE) $("t-" + k).oninput = (e) => {
+      cfg[k] = +e.target.value;
+      s.cfg[k] = cfg[k]; // takes effect in the fight that is on hold
+      $("o-" + k).textContent = cfg[k];
+      store.set("tune", cfg);
+    };
+  }
+  const changed = () => TUNE.filter(([k]) => cfg[k] !== Spell.DEFAULTS[k]).map(([k, n]) => `${n}: ${cfg[k]} (was ${Spell.DEFAULTS[k]})`).join("\n") || "No changes from the standard numbers.";
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    Sound.unlock();
+    if (b.dataset.level) { level = b.dataset.level; store.set("level", level); levels(); }
+    if (b.dataset.play) play(b.dataset.play);
+    if (b.classList.contains("mute")) { muted = !muted; store.set("muted", muted); sound(); b.blur(); }
+  });
+  $("pause").onclick = () => show("pause");
+  $("resume").onclick = () => show(s.phase === "over" ? "over" : "play");
+  $("restart").onclick = $("again").onclick = () => play(mode);
+  $("quit").onclick = $("quit2").onclick = () => { note(""); show("menu"); };
+  $("boxes").onchange = (e) => { View.view.hitboxes = e.target.checked; };
+  $("reset").onclick = () => { cfg = Object.assign({}, Spell.DEFAULTS); Object.assign(s.cfg, cfg); store.set("tune", {}); sliders(); $("copied").textContent = "Back to the standard numbers."; };
+  $("copy").onclick = () => {
+    const t = changed();
+    const p = navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject();
+    p.then(() => { $("copied").textContent = "Copied. Paste it in the chat."; }, () => { $("copied").textContent = t; });
+  };
+  addEventListener("keydown", (e) => {
+    if (e.code === "Escape") { if (screen === "play") show("pause"); else if (screen === "pause") show("play"); }
+    if (e.code === "Enter" && screen === "over" && e.target.tagName !== "BUTTON") play(mode);
+  });
+  addEventListener("blur", () => { if (screen === "play" && mode !== "two") show("pause"); });
+  addEventListener("gamepadconnected", () => note("Controller connected."));
+
+  View.init($("stage"));
+  Input.attach($("stage"));
+  levels(); sound(); sliders();
+  show("menu");
+  Spell.debug = { get state() { return s; }, get screen() { return screen; } };
+  requestAnimationFrame(frame);
+})();
