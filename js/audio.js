@@ -1,81 +1,111 @@
-// Every sound is made here from noise and simple tones; there are no audio files.
+// Plays the sounds from synth.js: picks a version, places it left or right, adds the echo of the stone wall.
 (function () {
-  const Spell = window.Spell;
-  let ac = null, out = null, noise = null, muted = false;
+  const Spell = window.Spell, Synth = Spell.Synth, LOUD = 0.95;
+  let ac = null, out = null, dry = null, echo = null, muted = false;
+  const made = {}, last = {}, heard = {}, held = [{}, {}]; // held: sounds that stop when that fighter is interrupted
+
+  // Make the sounds one at a time in the background, so nothing hitches when the first blow lands.
+  const queue = [];
+  for (const name in Synth.RECIPES) for (let v = 0; v < Synth.RECIPES[name][2]; v++) queue.push([name, v]);
+  const samples = (name, v) => made[name + v] || (made[name + v] = Synth.render(name, v));
+  (function next() { const q = queue.shift(); if (q) { samples(q[0], q[1]); setTimeout(next, 15); } })();
 
   function unlock() { // browsers only allow sound after a click or key press
     if (ac) return ac.resume();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ac = new AC();
-    out = ac.createGain();
-    out.gain.value = muted ? 0 : 0.5;
-    out.connect(ac.destination);
-    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-    const d = noise.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    wire(ac);
   }
-  function env(vol, len) {
-    const g = ac.createGain(), t = ac.currentTime;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    g.connect(out);
-    return g;
+  function wire(ctx) {
+    out = ctx.createGain();
+    out.gain.value = muted ? 0 : LOUD;
+    const limit = ctx.createDynamicsCompressor(); // keeps a busy moment from distorting
+    limit.threshold.value = -7; limit.knee.value = 4; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.14;
+    dry = ctx.createGain(); echo = ctx.createGain();
+    const room = ctx.createConvolver();
+    room.buffer = courtyard(ctx);
+    dry.gain.value = 0.55; echo.gain.value = 0.55; // room for a few sounds at once before the limiter has to work
+    dry.connect(limit); echo.connect(room).connect(limit);
+    limit.connect(out).connect(ctx.destination);
   }
-  function hiss(vol, len, from, to, type) {
-    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), t = ac.currentTime;
-    s.buffer = noise;
-    f.type = type || "bandpass";
-    f.Q.value = 1.2;
-    f.frequency.setValueAtTime(from, t);
-    f.frequency.exponentialRampToValueAtTime(to, t + len);
-    s.connect(f).connect(env(vol, len));
-    s.start(t, Math.random() * 0.5, len);
+  function courtyard(ctx) { // a few hard reflections, then a short, darkening tail
+    const R = ctx.sampleRate, n = Math.floor(R * 1.2), b = ctx.createBuffer(2, n, R);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c);
+      let low = 0;
+      for (let i = Math.floor(R * 0.012); i < n; i++) { const t = i / R; low += (Math.random() * 2 - 1 - low) * (0.5 * Math.exp(-t * 3) + 0.06); d[i] = low * Math.exp(-t * 5.2) * 0.8; }
+      for (const [t, v] of [[0.019, 0.5], [0.031, 0.38], [0.047, 0.3], [0.068, 0.2]]) d[Math.floor(R * (t + c * 0.0035))] += v;
+    }
+    return b;
   }
-  function tone(vol, len, from, to, type) {
-    const o = ac.createOscillator(), t = ac.currentTime;
-    o.type = type || "sine";
-    o.frequency.setValueAtTime(from, t);
-    o.frequency.exponentialRampToValueAtTime(to, t + len);
-    o.connect(env(vol, len));
-    o.start(t);
-    o.stop(t + len);
-  }
-  const ring = (vol) => [1870, 2790, 4210].forEach((f, i) => tone(vol / (i + 1), 0.5 - i * 0.1, f, f * 0.985));
 
+  // o: at = seconds from now, wet = echo, x = where in the arena, vol, who + slot = can be stopped
+  function start(name, o) {
+    o = o || {};
+    const now = ac.currentTime;
+    if (now - (heard[name] || -9) < (o.gap || 0)) return; // a spreading reaction would repeat this every frame
+    heard[name] = now;
+    const count = Synth.RECIPES[name][2], v = count < 2 ? 0 : ((last[name] || 0) + 1 + Math.floor(Math.random() * (count - 1))) % count;
+    last[name] = v;
+    const data = samples(name, v);
+    let buf = data.buffered;
+    if (!buf) { buf = data.buffered = ac.createBuffer(1, data.length, Synth.RATE); buf.getChannelData(0).set(data); }
+    const src = ac.createBufferSource(), g = ac.createGain(), send = ac.createGain();
+    src.buffer = buf;
+    src.playbackRate.value = o.steady ? 1 : 0.96 + Math.random() * 0.08;
+    g.gain.value = o.vol === undefined ? 1 : o.vol;
+    send.gain.value = o.wet === undefined ? 0.14 : o.wet;
+    let end = g;
+    if (o.x && ac.createStereoPanner) { end = ac.createStereoPanner(); end.pan.value = Math.max(-0.5, Math.min(0.5, (o.x / Spell.ARENA_R) * 0.5)); g.connect(end); }
+    src.connect(g); end.connect(dry); end.connect(send).connect(echo);
+    src.start(now + Math.max(0, o.at || 0));
+    if (o.slot) { hush(o.who, o.slot, 0.05); held[o.who][o.slot] = { src, g }; }
+  }
+  function hush(who, slot, fade) {
+    const h = held[who][slot];
+    if (!h) return;
+    held[who][slot] = null;
+    h.g.gain.setTargetAtTime(0, ac.currentTime, fade / 3);
+    h.src.stop(ac.currentTime + fade * 2);
+  }
+  const broken = (who) => { hush(who, "swing", 0.04); hush(who, "hum", 0.06); hush(who, "cast", 0.06); };
+
+  const PEAK = { swingLight: 0.1, stabLight: 0.1, swingHeavy: 0.18, stabHeavy: 0.16 }; // when each swing is loudest
   const sounds = {
-    attack: (e) => (Spell.MOVES[e.move].shape === "counter" ? (hiss(0.2, 0.12, 1500, 600), tone(0.08, 0.08, 1400, 1800)) : Spell.MOVES[e.move].heavy ? hiss(0.35, 0.3, 300, 1500) : hiss(0.3, 0.11, 1500, 4200)),
-    dash: () => hiss(0.3, 0.16, 1800, 500),
-    parryStart: () => tone(0.07, 0.08, 1400, 1800),
-    hit: (e) => {
-      hiss(e.heavy ? 0.9 : 0.6, e.heavy ? 0.22 : 0.09, e.heavy ? 1800 : 3000, 300, "lowpass");
-      tone(e.heavy ? 0.95 : 0.4, e.heavy ? 0.32 : 0.1, e.heavy ? 150 : 230, 45);
+    attack: (e) => {
+      const m = Spell.MOVES[e.move];
+      hush(e.who, "hum", 0.06);
+      if (m.shape === "counter") return start("guard");
+      start(m.heavy ? "gripHeavy" : "gripLight"); // the wind-up can be heard before the blow
+      const name = (m.shape === "stab" ? "stab" : "swing") + (m.heavy ? "Heavy" : "Light");
+      start(name, { at: (m.su + 1) / 60 - PEAK[name], who: e.who, slot: "swing", steady: true });
     },
-    parry: () => { ring(0.4); hiss(0.4, 0.06, 5000, 3000); },
-    counter: (e) => { ring(0.45); hiss(0.8, 0.2, 2600, 300, "lowpass"); tone(e.heavy ? 0.9 : 0.5, 0.25, 180, 45); },
-    perfect: () => { tone(0.2, 0.25, 880, 1760); tone(0.12, 0.35, 1320, 2640); },
-    wall: (e) => { if (e.stunned) { tone(0.5, 0.5, 70, 30, "triangle"); hiss(0.7, 0.35, 1200, 90, "lowpass"); } tone(0.9, 0.3, 110, 38); hiss(0.6, 0.2, 700, 120, "lowpass"); },
-    fight: () => { tone(0.5, 1.1, 196, 190); tone(0.25, 0.9, 393, 385); },
-    runeStart: () => tone(0.08, 0.5, 300, 420, "triangle"),
-    rune: (e) => { const f = [392, 494, 587, 784][e.slot]; tone(0.22, 0.4, f, f, "triangle"); tone(0.1, 0.5, f * 2, f * 2); },
-    cast: () => { tone(0.2, 0.4, 260, 1040, "triangle"); hiss(0.12, 0.4, 600, 3000); },
-    release: (e) => { hiss(0.5, 0.35, [0, 900, 700, 1200, 4000][e.el], 250, "lowpass"); tone(0.35, 0.3, 520, 130); },
-    spellHit: () => { tone(0.95, 0.45, 130, 36); hiss(0.8, 0.4, 2600, 200, "lowpass"); },
-    shock: () => { hiss(0.35, 0.12, 6000, 2500, "highpass"); tone(0.12, 0.12, 1900, 300, "sawtooth"); },
-    react: (e) => {
-      if (e.el === 6) hiss(0.35, 0.8, 5000, 1500, "highpass");
-      else if (e.el === 7) { tone(0.4, 0.25, 180, 70, "square"); hiss(0.4, 0.2, 900, 200, "lowpass"); }
-      else if (e.el === 5) { hiss(0.3, 0.3, 7000, 2500, "highpass"); tone(0.1, 0.25, 900, 2200, "sawtooth"); }
-      else hiss(0.35, 0.6, 500, 1400);
-    },
-    crack: () => { hiss(0.7, 0.18, 1600, 200, "lowpass"); tone(0.5, 0.15, 240, 70, "square"); },
-    clank: () => { tone(0.3, 0.12, 320, 180, "square"); hiss(0.3, 0.08, 2500, 800); },
-    over: () => { tone(0.7, 1.8, 130, 98); tone(0.3, 1.6, 196, 147); },
+    dash: (e) => { hush(e.who, "hum", 0.06); start("dash", { wet: 0.06 }); },
+    parryStart: (e) => { hush(e.who, "hum", 0.06); start("guard"); },
+    hit: (e) => { broken(e.target); start(e.heavy ? "hitHeavy" : "hitLight", { x: e.x }); },
+    parry: (e) => start("parry", { x: e.x, wet: 0.28 }),
+    counter: (e) => { broken(e.target); start("parry", { x: e.x, wet: 0.28, vol: 0.9 }); start(e.heavy ? "hitHeavy" : "hitLight", { x: e.x, at: 0.05 }); },
+    perfect: (e) => start("perfect", { x: e.x, wet: 0.3 }),
+    wall: (e) => { broken(e.who); start(e.stunned ? "wallStun" : "wall", { x: e.x, wet: 0.24 }); },
+    fight: () => start("fight", { wet: 0.35, steady: true }),
+    runeStart: (e) => start("runeHum", { who: e.who, slot: "hum", wet: 0.2, steady: true }),
+    rune: (e) => { hush(e.who, "hum", 0.25); start("rune" + e.slot, { wet: 0.4, steady: true }); },
+    cast: (e) => { hush(e.who, "hum", 0.1); start("cast", { who: e.who, slot: "cast", wet: 0.35, steady: true }); },
+    release: (e) => start("release" + e.el, { x: e.x, wet: 0.25 }),
+    spellHit: (e) => { broken(e.target); start("burst" + e.el, { x: e.x, wet: 0.25 }); },
+    shock: (e) => { broken(e.who); start("shock", { x: e.x }); },
+    react: (e) => start({ 2: "ignite", 5: "charge", 6: "steam", 7: "harden" }[e.el], { x: e.x, wet: 0.2, gap: 0.4 }),
+    crack: (e) => start("timber", { x: e.x, wet: 0.2 }),
+    clank: (e) => start("thock", { x: e.x }),
+    over: () => start("over", { wet: 0.4, steady: true }),
   };
 
   Spell.Sound = {
     unlock,
     play(e) { if (ac && !muted && sounds[e.type]) sounds[e.type](e); },
-    mute(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.5; },
+    mute(m) { muted = m; if (out) out.gain.value = m ? 0 : LOUD; },
+    // For checking: use another audio context, such as one that records instead of playing.
+    use(ctx) { ac = ctx; for (const k in made) delete made[k].buffered; for (const k in heard) delete heard[k]; held[0] = {}; held[1] = {}; wire(ctx); },
   };
 })();
