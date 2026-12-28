@@ -117,7 +117,7 @@
 
   // ---- the sounds: [seconds, loudness, versions, recipe] ----
   // The loudness is what the ear gets: every sound is brought to it after it is made.
-  const D = 73.42, NOTES = [220, 261.63, 293.66, 440]; // D minor, one step higher for each rune
+  const D = 73.42;
   const ELEMENT = {
     1: (b, at, v) => splash(b, at, v, 0.7),
     2: (b, at, v) => { flame(b, at, 0.8, v * 1.3, 0.07); crackle(b, at + 0.08, 0.6, v * 0.8, 34); },
@@ -141,8 +141,9 @@
     wallStun: [1.5, 0.38, 3, (b) => { body(b, 0, 0.7, vary(56, 0.05), 0.5); body(b, 0.01, 0.4, 104, 0.22); air(b, 0, 0.55, "low", (t) => 2600 * Math.exp(-t * 7) + 200, 0.7, (t) => 1.9 * fall(0.45, 0.001)(t)); plate(b, 0.004, 1.5, 1.8); rubble(b, 0.05, 1, 0.75, 48); strike(b, 0.02, 0.13, [[431, 1, 1.3], [436, 0.8, 1.2], [1130, 0.4, 0.8]]); drive(b, 1.1); }],
     fight: [1.7, 0.18, 1, (b) => { drum(b, 0, 1.1); horn(b, 0.05, 0.42, D * 2, 0.26); horn(b, 0.42, 1.2, D * 3, 0.3); drum(b, 0.42, 0.9); }],
     over: [3, 0.23, 1, (b) => { drum(b, 0, 0.7); strike(b, 0.02, 0.5, [1, 2, 2.38, 3, 4, 5.4, 8.1].map((k, i) => [D * 2 * k, [0.8, 1, 0.7, 0.45, 0.6, 0.25, 0.12][i], [2.8, 2.6, 2.2, 1.8, 1.6, 1, 0.6][i]]), 0.003); }],
-    runeHum: [1.7, 0.07, 2, (b) => { hum(b, 0, 1.7, 0.4, [D * 1.5, D * 2, D * 3], 0.75); breath(b, 0, 1.7, 0.6, 500, 900, 0.9); }],
-    cast: [0.75, 0.13, 2, (b) => { hum(b, 0, 0.6, 0.35, [D * 2, D * 3, D * 4], 0.3); breath(b, 0, 0.75, 1.2, 450, 1700, 0.32); }],
+    // Runes are heard hundreds of times in a row, so they are soft, short and without a clear note.
+    runeHum: [0.6, 0.016, 4, (b) => breath(b, 0, 0.6, 0.6, vary(330, 0.12), vary(480, 0.12), 0.22)],
+    cast: [0.5, 0.05, 4, (b) => { breath(b, 0, 0.5, 1, vary(320, 0.1), vary(900, 0.1), 0.26); air(b, 0, 0.45, "low", 300, 0.7, (t) => 0.5 * swell(0.24, 1.5, 0.07)(t)); }],
     shock: [0.34, 0.17, 4, (b) => { many(13, 0, 0.2, 1.3, (t, r) => air(b, t, 0.014, "band", 1600 + r * 2600, 0.7, (u) => (0.4 + r * 0.6) * Math.exp(-u * 420))); air(b, 0, 0.22, "low", 480, 0.8, fall(0.2, 0.001)); mail(b, 0.02, 0.16, 0.12, 8); }],
     fall: [0.95, 0.12, 2, (b) => { mail(b, 0, 0.2, 0.4, 12); air(b, 0, 0.8, "band", (t) => 1500 - t * 1500, 1.6, swell(0.12, 1, 0.2)); body(b, 0.72, 0.5, 60, 0.12); }],
     ignite: [1, 0.17, 2, (b) => { flame(b, 0, 1, 1.4, 0.14); crackle(b, 0.05, 0.85, 1, 60); }],
@@ -152,7 +153,9 @@
     timber: [0.7, 0.25, 3, (b) => { body(b, 0, 0.8, 92, 0.16); many(9, 0, 0.12, 1.5, (t, r) => { wood(b, t, 0.5 + r * 0.5, 210 + r * 260, 0.07); air(b, t, 0.02, "high", 1200, 0.7, (u) => 0.7 * Math.exp(-u * 220)); }); many(14, 0.1, 0.45, 1.3, (t, r) => wood(b, t, 0.2 * r + 0.05, 340 + r * 500, 0.05)); }],
     thock: [0.25, 0.18, 4, (b) => { wood(b, 0, 0.9, vary(205, 0.08), 0.12); body(b, 0, 0.4, 100, 0.07); blade(b, 0, 0.22, 900, 0.2); }],
   };
-  NOTES.forEach((f, k) => { RECIPES["rune" + k] = [1.5, 0.15, 2, (b) => { wood(b, 0, 0.35, 260, 0.05); bowl(b, 0.004, 0.6, f, 1.4); bowl(b, 0.004, 0.18, f * 1.5, 1); breath(b, 0, 0.5, 0.25, 900, 700, 0.03); }]; });
+  const tap = (b, k) => { strike(b, 0, 0.35, [[vary(150 + k * 14, 0.05), 1, 0.07], [vary(330, 0.08), 0.3, 0.04]], 0.012); air(b, 0, 0.2, "low", 480, 0.7, (t) => 0.6 * swell(0.03, 1, 0.035)(t)); };
+  for (let k = 0; k < 4; k++) RECIPES["rune" + k] = [0.36, 0.03, 4, (b) => tap(b, k)]; // a fingertip on stone
+  RECIPES.rest = [1.5, 0.15, 2, (b) => { wood(b, 0, 0.35, 260, 0.05); bowl(b, 0.004, 0.6, 220, 1.4); bowl(b, 0.004, 0.18, 330, 1); breath(b, 0, 0.5, 0.25, 900, 700, 0.03); }];
   for (const el of [1, 2, 3, 4]) {
     RECIPES["release" + el] = [1, 0.25, 3, (b) => { body(b, 0, 0.35, 82, 0.28); breath(b, 0, 0.4, 0.5, 1300, 500, 0.04); ELEMENT[el](b, 0, 0.9); }];
     RECIPES["burst" + el] = [1.1, 0.36, 3, (b) => { body(b, 0, 0.7, vary(62, 0.05), 0.45); air(b, 0, 0.35, "low", (t) => 2400 * Math.exp(-t * 10) + 200, 0.7, (t) => 1.3 * fall(0.3, 0.001)(t)); plate(b, 0.004, 0.8, 1.4); ELEMENT[el](b, 0.01, 1.4); drive(b, 1); }];
