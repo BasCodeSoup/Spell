@@ -58,7 +58,7 @@ body:not([data-screen=menu]) #hud{display:grid}
 .runes b{font-size:17px;font-weight:400;line-height:20px;text-align:center;background:#55301f;color:#d9bd8c;overflow:hidden;white-space:nowrap}
 .runes .next{box-shadow:inset 0 0 0 2px var(--gold);color:#fff6dc}
 .runes .on{background:var(--paper);color:var(--ink)}
-.runes .el1{background:#2a62c0;color:#fff}.runes .el2{background:#b03a18;color:#fff}.runes .el3{background:#1f6b3f;color:#fff}.runes .el4{background:#6b3fa8;color:#fff}
+.runes .el1{background:#2a62c0;color:#fff}.runes .el2{background:#b03a18;color:#fff}.runes .el3{background:#1f6b3f;color:#fff}.runes .el4{background:#6b3fa8;color:#fff}.runes .el11{background:#4d8ba6;color:#fff}.runes .el12{background:#8a1f3a;color:#fff}.runes .el13{background:#6d5a45;color:#fff}.runes .el14{background:#3d4f9a;color:#fff}
 .opts{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:18px;line-height:22px;min-height:22px;margin-top:3px}
 .opts .go{color:var(--gold)}
 kbd{font-size:17px;font-weight:400;line-height:1;padding:1px 6px 2px;background:var(--paper);color:var(--ink);box-shadow:0 2px var(--ink)}
@@ -98,7 +98,7 @@ body.touch:not([data-screen=menu]){overflow:hidden}
 #runes{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;height:68px}
 #touch #runes button{font-size:16px;background:var(--paper);height:68px}
 #touch #runes .casting{background:var(--gold)}
-#touch #runes .el1{background:#2a62c0;color:#fff}#touch #runes .el2{background:#b03a18;color:#fff}#touch #runes .el3{background:#1f6b3f;color:#fff}#touch #runes .el4{background:#6b3fa8;color:#fff}
+#touch #runes .el1{background:#2a62c0;color:#fff}#touch #runes .el2{background:#b03a18;color:#fff}#touch #runes .el3{background:#1f6b3f;color:#fff}#touch #runes .el4{background:#6b3fa8;color:#fff}#touch #runes .el11{background:#4d8ba6;color:#fff}#touch #runes .el12{background:#8a1f3a;color:#fff}#touch #runes .el13{background:#6d5a45;color:#fff}#touch #runes .el14{background:#3d4f9a;color:#fff}
 #touch #runes .casting[class*=el]{outline:4px solid var(--gold);outline-offset:-4px}
 #touch #runes #t-cast{display:none;grid-column:1/-1;font-size:28px;background:var(--gold)}
 #runes.ready .rune{display:none}#touch #runes.ready #t-cast{display:block}
@@ -154,22 +154,22 @@ body:is([data-screen=sheet],[data-screen=map]) :is(#hint,#talk,#banner){display:
 #sheet>div:first-child{width:min(980px,100%);padding:12px 18px}
 #sheet header{display:flex;justify-content:space-between;align-items:center;gap:12px}#sheet h2{font-size:40px;flex:1}#sheet header .levels button{padding:6px 18px}
 .cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px}
-.cols>div,#tab-bag,#statbox,#storebox{display:grid;gap:8px;align-content:start}
-#sheet p{margin:0}#points,#bagcount,#storecount{font:400 21px "Jersey 20",monospace;white-space:nowrap}
+.cols>div,#tab-bag,#tab-runes,#statbox,#storebox{display:grid;gap:8px;align-content:start}
+#sheet p{margin:0}#points,#bagcount,#pouchcount,#storecount{font:400 21px "Jersey 20",monospace;white-space:nowrap}
 #stats{list-style:none;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}#stats li{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0}
 #stats span{font:400 20px/1.1 "Jersey 20",monospace}#stats button{flex:none;width:36px;min-height:34px;padding:0}
 button:disabled{opacity:.4;cursor:default}
 #sums{max-height:min(400px,calc(100vh - 290px));overflow-y:auto;border-top:3px solid var(--paper2)}#sums h3{margin:6px 0 1px;font:400 20px "Jersey 20",monospace;color:var(--red)}
 #sums dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:0 10px;font-size:16px;line-height:1.35}#sums dd{margin:0;text-align:right;font-weight:700}
 #gear{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}#store{max-height:min(430px,60vh);overflow-y:auto}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}#store{max-height:min(430px,60vh);overflow-y:auto}#pouch{max-height:min(230px,40vh);overflow-y:auto;grid-template-columns:repeat(8,minmax(0,1fr))}#pouch .cell{min-height:44px}#pouch canvas,#slots canvas{width:38px;height:38px}#slots .cell{min-height:50px}#slots>kbd{justify-self:center}#tip .row.four{display:grid;grid-template-columns:1fr 1fr}#tip .row.four p{grid-column:1/-1;margin:0}#tab-runes .over{position:relative}#trash2{position:absolute;right:0}.dragging #tidy{visibility:hidden}#tip .row.four [data-act=drop],#tip .row.four [data-act=off]{grid-column:1/-1}#tidy{padding:2px 14px;min-height:0}
 button.cell{min-height:52px;padding:2px;font-size:16px;display:grid;place-items:center;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;margin:2px}
 .cell:not(.empty){touch-action:none;cursor:grab}.cell canvas{width:48px;height:48px;pointer-events:none}.cell.empty{background:#d3bb85;color:#6b5138}
 .cell.q1{background:#c5d6a0}.cell.q2{background:#adc6e2}.cell.q3{background:#d2b6e0}.cell.q4{background:#efb878}
 .cell[aria-pressed=true]{outline:3px solid var(--red);outline-offset:-3px}.cell small{font-size:16px;line-height:1}
 .fits{outline:3px solid #2f8a4a!important;outline-offset:-3px}.dragging .cell:not(.fits):not(.lifted){opacity:.55}.lifted{opacity:.3}
 #ghost{position:fixed;z-index:9;width:60px;height:60px;margin:-30px;pointer-events:none}
-.over{display:flex;justify-content:space-between;align-items:center;min-height:30px}#trash{visibility:hidden;font:400 18px "Jersey 20",monospace;border:3px dashed #9a2436;color:#9a2436;padding:2px 14px}.dragging #trash.can{visibility:visible}#trash.on{background:#9a2436;color:#fff}
+.over{display:flex;justify-content:space-between;align-items:center;min-height:30px}.trash{visibility:hidden;font:400 18px "Jersey 20",monospace;border:3px dashed #9a2436;color:#9a2436;padding:2px 14px}.dragging .trash.can{visibility:visible}.trash.on{background:#9a2436;color:#fff}
 #slots{display:grid;grid-template-columns:84px repeat(4,minmax(0,1fr));align-items:center}#slots>b{font:400 19px "Jersey 20",monospace}
 #howto{font-size:15px;color:#6b5138}
 #tip{position:fixed;z-index:8;width:min(330px,calc(100vw - 20px));display:none;background:var(--ink);color:#fff6dc;border:3px solid var(--wood2);padding:10px 12px;font-size:16px;line-height:1.3;pointer-events:none}
@@ -180,7 +180,7 @@ body:not([data-mode=adventure]) #tip{display:none}
 body.touch #hint{display:none}
 body.touch[data-mode=adventure] #touch{height:calc(268px + env(safe-area-inset-bottom))}
 body.touch #talk{bottom:auto;top:130px}body.touch #log{top:120px;font-size:17px}
-@media(max-width:700px){#sheet>div:first-child{padding:8px 10px}.cols{grid-template-columns:minmax(0,1fr);gap:12px}#left{order:1}#sheet header .levels button{padding:6px 10px}#sums{max-height:none}#store{max-height:240px}.storing #left{order:0}button.cell{min-height:46px}.cell canvas{width:44px;height:44px}#xptext{display:none}#slots{grid-template-columns:62px repeat(4,minmax(0,1fr))}#slots>b,.cell small{font-size:14px}#sheet{padding:6px;place-items:start center}#sheet h2{font-size:32px}#log{top:130px}}
+@media(max-width:700px){#sheet>div:first-child{padding:8px 10px}.cols{grid-template-columns:minmax(0,1fr);gap:12px}#left{order:1}#sheet header .levels button{padding:6px 10px}#sums{max-height:none}#store{max-height:240px}.storing #left{order:0}button.cell{min-height:46px}.cell canvas{width:44px;height:44px}#pouch{grid-template-columns:repeat(6,minmax(0,1fr))}#xptext{display:none}#slots{grid-template-columns:62px repeat(4,minmax(0,1fr))}#slots>b,.cell small{font-size:14px}#sheet{padding:6px;place-items:start center}#sheet h2{font-size:32px}#log{top:130px}}
 @media(orientation:portrait){body.touch[data-mode=adventure]:not([data-screen=menu]) #stage{height:calc(100% - 268px - env(safe-area-inset-bottom))}}
 @media(max-width:480px){#sliders{grid-template-columns:1fr}}
 @media(max-height:500px){
@@ -332,8 +332,8 @@ body.touch #talk{bottom:auto;top:130px}body.touch #log{top:120px;font-size:17px}
   <div class="cols">
     <div id="left"><div id="statbox"><p id="points"></p><ul id="stats"></ul><div id="sums"></div></div><div id="storebox"><b id="storecount"></b><div id="store" class="grid"></div></div></div>
     <div id="right">
-      <div id="tab-bag"><div id="gear"></div><div class="over"><b id="bagcount"></b><span id="trash">Drop here to throw away</span></div><div id="bag" class="grid"></div></div>
-      <div id="tab-runes"><p>A spell takes one rune from each row, in this order.</p><div id="slots"></div></div>
+      <div id="tab-bag"><div id="gear"></div><div class="over"><b id="bagcount"></b><span id="trash" class="trash">Drop here to throw away</span></div><div id="bag" class="grid"></div></div>
+      <div id="tab-runes"><p>A spell takes one rune from each row, in this order. Any rune of a row fits in any of its four slots.</p><div id="slots"></div><div class="over"><b id="pouchcount"></b><button id="tidy">Sort</button><span id="trash2" class="trash">Drop here to throw away</span></div><div id="pouch" class="grid"></div></div>
     </div>
   </div>
   <p id="howto"></p>
@@ -360,6 +360,7 @@ body.touch #talk{bottom:auto;top:130px}body.touch #log{top:120px;font-size:17px}
   <div class="row"><button class="main" id="again">Fight again</button><button id="quit2">Menu</button></div>
 </div></div>
 <script src="js/sim.js"></script>
+<script src="js/runes.js"></script>
 <script src="js/items.js"></script>
 <script src="js/world.js"></script>
 <script src="js/places.js"></script>

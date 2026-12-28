@@ -14,7 +14,7 @@
   function add(id, name, level, look, tough, might, kit, plans, more) {
     const P = power(level), o = more || {};
     MONSTERS[id] = Object.assign({
-      name, level, look, xp: Math.round((8 + level * 5) * (o.boss ? 6 : 1)), plans, pause: 75, sight: 8, gear: o.boss ? 1 : 0.24, rune: o.boss ? 0.5 : 0.07,
+      name, level, look, xp: Math.round((8 + level * 5) * (o.boss ? 6 : 1)), plans, pause: 75, sight: 8, gear: o.boss ? 1 : 0.24, rune: o.boss ? 0.6 : 0.09,
       kit: Object.assign({ hp: Math.round(54 * P * tough), blade: 1.8 * P * might, spell: 0.5 * P * (o.magic || 1), move: 0.65, swing: 1.55, force: 1, frail: 1 / Math.sqrt(P) }, kit),
     }, o);
   }
@@ -52,16 +52,16 @@
   for (const id in RES) MONSTERS[id].res = [0].concat(RES[id]);
 
   // ---- zones ----
-  // at: the middle; level: at the border and at the ruler's seat; rune: held by the ruler.
+  // at: the middle; level: at the border and at the ruler's seat; runes: held by the ruler, and in the first two chests before.
   const ZONES = [
     { id: "heart", name: "Lindenford Vale", at: [200, 168], ground: GRASS, level: null },
-    { id: "moor", name: "The Pale Moor", at: [70, 128], ground: MOOR, boss: "lich", level: [6, 12], rune: [0, 3] },
-    { id: "fields", name: "The Red Canyon", at: [82, 246], ground: RED, boss: "warlord", level: [9, 15], rune: [1, 4] },
-    { id: "spider", name: "Hushwood", at: [196, 50], ground: NEEDLES, boss: "queen", level: [13, 18], rune: [2, 3] },
-    { id: "swamp", name: "Trollmire", at: [338, 164], ground: MUD, boss: "trollking", level: [19, 24], rune: [3, 3] },
-    { id: "elf", name: "Goldenwood", at: [332, 58], ground: MEADOW, boss: "elflord", level: [24, 28], rune: [2, 4] },
-    { id: "desert", name: "The Sunken Sands", at: [284, 278], ground: SAND, boss: "asterion", level: [28, 33], rune: [0, 4] },
-    { id: "ash", name: "The Ashlands", at: [68, 40], ground: ASH, boss: "dragon", level: [33, 40], rune: null },
+    { id: "moor", name: "The Pale Moor", at: [70, 128], ground: MOOR, boss: "lich", level: [6, 12], runes: [[0, 3], [3, 13], [2, 11]] },
+    { id: "fields", name: "The Red Canyon", at: [82, 246], ground: RED, boss: "warlord", level: [9, 15], runes: [[1, 4], [0, 12], [1, 13]] },
+    { id: "spider", name: "Hushwood", at: [196, 50], ground: NEEDLES, boss: "queen", level: [13, 18], runes: [[2, 3], [1, 12], [3, 11]] },
+    { id: "swamp", name: "Trollmire", at: [338, 164], ground: MUD, boss: "trollking", level: [19, 24], runes: [[3, 3], [3, 12], [0, 14]] },
+    { id: "elf", name: "Goldenwood", at: [332, 58], ground: MEADOW, boss: "elflord", level: [24, 28], runes: [[2, 4], [2, 14], [0, 11]] },
+    { id: "desert", name: "The Sunken Sands", at: [284, 278], ground: SAND, boss: "asterion", level: [28, 33], runes: [[0, 4], [2, 12], [1, 14]] },
+    { id: "ash", name: "The Ashlands", at: [68, 40], ground: ASH, boss: "dragon", level: [33, 40], runes: [[2, 13], [3, 14], [0, 13]] },
   ];
   for (const Z of ZONES) if (PLACES.DOMAINS[Z.id]) { const D = PLACES.DOMAINS[Z.id]; Z.wild = [D.wild]; Z.camp = D.who[D.who.length - 1][1]; }
 
@@ -195,8 +195,9 @@
     const l = Math.hypot(gx, gy) || 1, back = [(gx / l) * rx * 0.55, (gy / l) * ry * 0.5];
     if (!q.d) { const at = spot(back[0] * 0.5, back[1] * 0.5, 4); L.thing("waystone", at[0], at[1], { id: Z.id }); }
     else {
+      const found = L.things.filter((t) => t.type === "chest" && new RegExp(`^${Z.id}-\\d+$`).test(t.id)).length;
       const at = boss ? spot(...{ labyrinth: [3, 3], court: [-8, 2], lair: [-6, -2], tomb: [7, -4] }[q.do] || [back[0], back[1]], 3) : spot(back[0], back[1], 3);
-      L.thing("chest", at[0], at[1], { id: boss ? "boss-" + Z.id : `${Z.id}-${n}`, loot: { runes: boss && Z.rune ? [Z.rune] : [], gear: [boss ? Z.id : null], level, q: boss ? 3 : q.d >= 0.6 ? 2 : 1 } });
+      L.thing("chest", at[0], at[1], { id: boss ? "boss-" + Z.id : `${Z.id}-${n}`, loot: { runes: boss ? [Z.runes[0]] : found < 2 ? [Z.runes[found + 1]] : [], gear: [boss ? Z.id : null], level, q: boss ? 3 : q.d >= 0.6 ? 2 : 1 } });
     }
     const crew = D.who.filter(([d]) => q.d >= d).pop()[1];
     if (boss) L.pack(Z.boss, [spot(0, 0, 3)]);

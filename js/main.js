@@ -175,6 +175,12 @@
     if ($("call").textContent !== call) $("call").textContent = call;
   }
 
+  // What a key would cast now: in a duel the rune with that number, in the adventure what lies in that slot.
+  const choice = (p, k, v) => (!p.slots ? Spell.RUNES[k].options[v] : p.slots[k][v] ? Spell.runeName(k, p.slots[k][v].id) : "-");
+  function damage(p) {
+    const [origin, shape] = p.runes, n = Math.round(Spell.spellDamage(s, p.runes, p));
+    return `${{ 11: "2 times ", 12: "2 times ", 14: "4 times " }[origin] || ""}${[3, 13, 14].includes(shape) ? "up to " : ""}${n} damage`;
+  }
   // The finished runes, and for a person the four choices for the next one.
   function runeBar(p, i) {
     const human = i === 0 || mode === "two";
@@ -185,23 +191,23 @@
     if (key === shown[i]) return;
     shown[i] = key;
     const n = p.runes.length, casting = p.state === "rune" ? p.rune : 0;
-    $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? r.options[p.runes[k] - 1] : r.name}</b>`).join("");
+    $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? Spell.runeName(k, p.runes[k]) : r.name}</b>`).join("");
     if (i === 0) runeButtons(n, casting);
     const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
-    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${p.runes[1] === 3 ? "up to " : ""}${Math.round(Spell.spellDamage(s, p.runes, p))} damage</span>`
-      : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : own(n % 4, k) ? "" : "none"}"><kbd>${keys[k]}</kbd> ${own(n % 4, k) ? o : "?"}</span>`).join("");
+    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${damage(p)}</span>`
+      : (pad ? "<span>LB +</span>" : "") + [0, 1, 2, 3].map((k) => `<span class="${casting === k + 1 ? "go" : own(n % 4, k) ? "" : "none"}"><kbd>${keys[k]}</kbd> ${choice(p, n % 4, k)}</span>`).join("");
   }
 
   // On a phone the four rune buttons always name the next rune, and make way for Cast.
   function runeButtons(n, casting) {
     const ready = n === 4 && !casting;
     $("runes").classList.toggle("ready", ready);
-    if (ready) $("dmg").textContent = (s.players[0].runes[1] === 3 ? "up to " : "") + Math.round(Spell.spellDamage(s, s.players[0].runes, s.players[0])) + " damage";
+    if (ready) $("dmg").textContent = damage(s.players[0]);
     else for (const b of $("runes").querySelectorAll(".rune")) {
       const v = +b.dataset.do.split(" ")[1];
       const has = !s.players[0].slots || s.players[0].slots[n % 4][v - 1];
-      b.textContent = has ? Spell.RUNES[n % 4].options[v - 1] : "?";
-      b.className = `rune${has ? "" : " none"}${has && n % 4 === 3 ? " el" + v : ""}${casting === v ? " casting" : ""}${b.classList.contains("down") ? " down" : ""}`;
+      b.textContent = choice(s.players[0], n % 4, v - 1);
+      b.className = `rune${has ? "" : " none"}${has && n % 4 === 3 ? " el" + (has.id || v) : ""}${casting === v ? " casting" : ""}${b.classList.contains("down") ? " down" : ""}`;
     }
   }
 

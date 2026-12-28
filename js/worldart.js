@@ -334,13 +334,18 @@
   const TINT = ["#c9bd9a", "#7fd06a", "#6fb4ff", "#d08aff", "#ffb03a"]; // by quality
   function icon(it) {
     if (it.rune) return sprite(`ir${it.rune}|${it.q}`, 24, 24, (p) => {
-      const [k, v] = it.rune, C = k === 3 ? Art.EL[v] : ["#3b3052", "#f6f0dc", "#d8cfe8", "#ffffff"];
+      const [k, id] = it.rune, v = id > 10 ? id - 6 : id, C = k === 3 ? Art.EL[id] : ["#3b3052", "#f6f0dc", "#d8cfe8", "#ffffff"];
       p.each((x, y) => (Math.abs(x) + Math.abs(y) * 0.8 < 10.5 ? (Math.abs(x) + Math.abs(y) * 0.8 > 8.4 ? TINT[it.q] : x + y < -4 ? "#6b6680" : "#4a4560") : null));
       const c = C[1], L = (a, b, d, e) => p.line(a, b, d, e, c, 2);
-      if (k === 0) { [() => { p.disc(0, 0, 3.4, c); }, () => { L(3, -4, -3, 0); L(-3, 0, 3, 4); }, () => { p.disc(-3, 0, 2.2, c); p.disc(3, 0, 2.2, c); }, () => { L(-5, 0, 4, 0); L(0, -5, 0, 4); p.disc(0, 0, 1.4, "#4a4560"); }][v - 1](); }
-      if (k === 1) { [() => p.disc(0, 0, 4.6, c), () => { L(-4, 0, 4, 0); L(0, -4, 0, 4); }, () => { for (let j = 0; j < 5; j++) { const a = (j / 5) * Math.PI * 2 - Math.PI / 2; L(0, 0, Math.cos(a) * 5, Math.sin(a) * 5); } }, () => { L(0, -5, 0, 5); }][v - 1](); }
-      if (k === 2) { let q = null; for (let j = 0; j <= 20; j++) { const t = j / 20, s = -6 + 12 * t, a = [[s, 0], [s, 3 * Math.sin(t * 9)], [t * 5 * Math.cos(t * 11), t * 5 * Math.sin(t * 11)], [s, 3.4 * (Math.abs(((t * 2 + 0.25) % 1) * 4 - 2) - 1)]][v - 1]; if (q) p.line(q[0], q[1], a[0], a[1], c, 1); q = a; } }
-      if (k === 3) { p.disc(0, 1, 4, c); p.disc(-1, 0, 1.6, C[2]); p.rect(0, -6, 1, 4, c); }
+      if (k === 0) { [() => { p.disc(0, 0, 3.4, c); }, () => { L(3, -4, -3, 0); L(-3, 0, 3, 4); }, () => { p.disc(-3, 0, 2.2, c); p.disc(3, 0, 2.2, c); }, () => { L(-5, 0, 4, 0); L(0, -5, 0, 4); p.disc(0, 0, 1.4, "#4a4560"); },
+        () => { L(-5, -4, 0, 4); L(5, -4, 0, 4); }, () => { p.disc(-2, 0, 3, c); p.disc(3, 0, 3, C[2]); p.disc(3, 0, 1.6, "#4a4560"); }, () => { for (let j = 0; j < 6; j++) { const a = (j / 6) * Math.PI * 2; p.line(Math.cos(a) * 2, Math.sin(a) * 2, Math.cos(a) * 6, Math.sin(a) * 6, c, 1); } }, () => { p.rect(-2, -3, 4, 9, c); p.disc(0, -4, 2.6, C[2]); }][v - 1](); }
+      if (k === 1) { [() => p.disc(0, 0, 4.6, c), () => { L(-4, 0, 4, 0); L(0, -4, 0, 4); }, () => { for (let j = 0; j < 5; j++) { const a = (j / 5) * Math.PI * 2 - Math.PI / 2; L(0, 0, Math.cos(a) * 5, Math.sin(a) * 5); } }, () => { L(0, -5, 0, 5); },
+        () => { p.line(-6, 5, 5, -5, c, 1); L(2, -5, 5, -5); L(5, -5, 5, -2); }, () => { p.disc(0, 1, 3, c); for (const [x, y] of [[0, -5], [-5, 1], [5, 1], [-3, 5], [3, 5]]) p.disc(x, y, 0.8, c); }, () => { for (const [x, y] of [[-4, -3], [0, -1], [4, -4], [-3, 3], [2, 4], [5, 1]]) p.disc(x, y, 1.1, c); }, () => { p.disc(0, 0, 5, c); p.disc(0, 0, 3, "#4a4560"); L(-4, 0, 4, 0); L(0, -4, 0, 4); }][v - 1](); }
+      if (k === 2) { let q = null; for (let j = 0; j <= 20; j++) { const t = j / 20, s = -6 + 12 * t, a = [[s, 0], [s, 3 * Math.sin(t * 9)], [t * 5 * Math.cos(t * 11), t * 5 * Math.sin(t * 11)], [s, 3.4 * (Math.abs(((t * 2 + 0.25) % 1) * 4 - 2) - 1)], [s, 6 * t * t * t - 2], [6 * Math.cos(t * 5.4 + 0.5), 3 * Math.sin(t * 5.4 + 0.5)], [4.6 * Math.cos(t * 5.6), 4.6 * Math.sin(t * 5.6)], [s, 7 * Math.abs(((t * 2) % 1) - 0.5) - 1]][v - 1]; if (q) p.line(q[0], q[1], a[0], a[1], c, 1); q = a; } }
+      if (k === 3 && id === 11) for (let j = 0; j < 3; j++) { const a = (j / 3) * Math.PI + 0.52, x = Math.cos(a) * 5.5, y = Math.sin(a) * 5.5; p.line(x, y, -x, -y, c, 1); p.disc(x * 0.7, y * 0.7, 1, C[2]); p.disc(-x * 0.7, -y * 0.7, 1, C[2]); }
+      else if (k === 3 && id === 13) { p.disc(-1, 2, 4, c); p.disc(3, -1, 3, C[2]); p.disc(-3, 0, 1.6, C[2]); }
+      else if (k === 3 && id === 14) { L(2, -6, -3, 0); L(-3, 0, 3, 0); L(3, 0, -2, 6); }
+      else if (k === 3) { p.disc(0, 1, 4, c); p.disc(-1, 0, 1.6, C[2]); p.rect(0, -6, 1, 4, c); }
       p.outline(INK);
     });
     const B = W.GEAR[it.base];

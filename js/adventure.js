@@ -96,7 +96,7 @@
     if (!a) return;
     const p = a.s.players[0], t = W.atHand(a), dev = Input.device();
     if (logs.length && logs[0].until < performance.now()) { logs.shift(); paintLog(); }
-    const hint = p.hp <= 0 ? "" : t ? W.VERB[t.type] : a.full ? "Your bag is full" : "";
+    const hint = p.hp <= 0 ? "" : t ? W.VERB[t.type] : a.full ? `Your ${a.full === "bag" ? "bag" : "rune pouch"} is full` : "";
     const now = [H.level, H.xp, H.points, p.flasks, W.placeName(a), hint, dev, Math.ceil(p.hp), p.kit.hp].join("|");
     if (now === was) return;
     was = now;
@@ -117,10 +117,10 @@
   // ---- the sheet: stats or storage on the left, what you wear above the bag on the right ----
   const I = Spell.Items;
   let hover = null;
-  function open(which, storage) { tab = which; atStore = storage; pick = hover = null; wipe = false; Spell.Host.show("sheet"); paint(); const f = $("bag").querySelector(".cell") || $("closesheet"); f.focus({ preventScroll: true }); tip(); }
+  function open(which, storage) { tab = which; atStore = storage; pick = hover = null; wipe = false; Spell.Host.show("sheet"); paint(); const f = $(tab === "runes" ? "slots" : "bag").querySelector(".cell") || $("closesheet"); f.focus({ preventScroll: true }); tip(); }
   function close() { drop(null); hover = pick = null; tip(); save(); Spell.Host.show("play"); }
   function picture(it) { const c = document.createElement("canvas"); c.width = c.height = 24; const s = Spell.WorldArt.icon(it); c.getContext("2d").drawImage(s, 0, 0); return c; }
-  const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`Cast ${Math.round((1 - r.time) * 100)}% faster`); if (r.last > 1) out.push("Ground effects last 50% longer"); return out; };
+  const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`Cast ${Math.round((1 - r.time) * 100)}% faster`); if (it.trait && !/fierce|swift/.test(it.trait)) out.push(W.TRAITS[it.trait].note); return out; };
   const modsOf = (it) => (it.rune ? runeLine(it) : I.statLines(it).concat(I.modLines(it)));
   const itemAt = (at) => (at ? W.look(H, at) : null);
 
@@ -147,7 +147,7 @@
   }
   function paint() {
     const now = document.activeElement && document.activeElement.dataset, keep = now && (now.at ? `[data-at="${now.at}"]` : now.stat ? `[data-stat="${now.stat}"]` : now.tab ? `[data-tab="${now.tab}"]` : null);
-    const n = W.sum(H), scroll = ["sums", "store"].map((id) => $(id).scrollTop);
+    const n = W.sum(H), scroll = ["sums", "store", "pouch"].map((id) => $(id).scrollTop);
     $("sheet").classList.toggle("storing", atStore);
     $("sheet-title").textContent = atStore ? "Storage" : `Level ${H.level}`;
     $("statbox").hidden = atStore; $("storebox").hidden = !atStore;
@@ -160,12 +160,14 @@
     $("tab-bag").hidden = tab !== "bag"; $("tab-runes").hidden = tab !== "runes";
     const full = (box) => box.filter(Boolean).length, fill = (id, box) => { const e = $(id); e.innerHTML = ""; box.forEach((it, i) => e.append(cell(`${id} ${i}`, it))); };
     fill("bag", H.bag); $("bagcount").textContent = `Bag ${full(H.bag)} / ${W.BAG}`;
+    fill("pouch", H.pouch); $("pouchcount").textContent = `Rune pouch ${full(H.pouch)} / ${W.POUCH}`;
     if (atStore) { fill("store", H.store); $("storecount").textContent = `Storage ${full(H.store)} / ${W.STORE}`; }
     const r = $("slots"); r.innerHTML = "";
-    Spell.RUNES.forEach((R, i) => { const h = document.createElement("b"); h.textContent = R.name; r.append(h); R.options.forEach((o, j) => { const c = cell(`rune ${i} ${j}`, H.runes[i][j], "?"), t = document.createElement("small"); t.textContent = H.runes[i][j] ? o : "Not found"; c.append(t); r.append(c); }); });
-    const dev = Input.device();
-    $("howto").textContent = dev === "touch" ? "Tap something to see it, or drag it where you want it." : dev === "pad" ? "A selects, A again puts it on. B closes." : `Drag things where you want them. Double-click ${atStore ? "moves them between bag and storage" : "puts them on or takes them off"}.`;
-    ["sums", "store"].forEach((id, i) => { $(id).scrollTop = scroll[i]; });
+    const dev = Input.device(), keys = dev === "pad" ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
+    r.append(document.createElement("i")); for (const k of keys) { const h = document.createElement("kbd"); h.textContent = k; r.append(h); }
+    Spell.RUNES.forEach((R, i) => { const h = document.createElement("b"); h.textContent = R.name; r.append(h); H.runes[i].forEach((it, j) => { const c = cell(`rune ${i} ${j}`, it, it ? "" : "Empty"), t = document.createElement("small"); if (it) { t.textContent = Spell.runeName(...it.rune); c.append(t); } r.append(c); }); });
+    $("howto").textContent = dev === "touch" ? "Tap something to see it, or drag it where you want it." : dev === "pad" ? "A selects, A again puts it on, or move to a button on the card. B goes back." : `Drag things where you want them. Double-click ${atStore ? "moves them between bag and storage" : "puts them on or takes them off"}.`;
+    ["sums", "store", "pouch"].forEach((id, i) => { $(id).scrollTop = scroll[i]; });
     const f = keep && $("sheet").querySelector(keep);
     if (f && !f.disabled) f.focus({ preventScroll: true });
     tip();
@@ -181,16 +183,23 @@
     const card = (q, to) => {
       add("b", W.itemName(q), `q${q.q}n`, to);
       add("p", q.rune ? `${W.QUALITY[q.q]} ${Spell.RUNES[q.rune[0]].name.toLowerCase()} rune` : `${W.QUALITY[q.q]} ${W.GEAR[q.base].name.toLowerCase()}, item level ${q.level}`, "dim", to);
+      if (q.rune) add("p", Spell.BOOK[q.rune[0]][q.rune[1]][1], "", to);
       if (!q.rune && W.GEAR[q.base].note) add("p", W.GEAR[q.base].note, "", to);
       for (const t of modsOf(q)) add("p", t, "mod", to);
     };
     card(it);
     const home = W.homeOf(H, it), on = itemAt(home);
-    if (/^(bag|store)/.test(at) && on) { const d = add("div", "", "now"); add("p", it.rune ? "In use now" : "Wearing now", "dim", d); card(on, d); }
+    if (/^(bag|store|pouch)/.test(at) && on && (!it.rune || on.rune[1] === it.rune[1])) { const d = add("div", "", "now"); add("p", it.rune ? "In use now" : "Wearing now", "dim", d); card(on, d); }
     if (pick) {
       const row = add("div", "", "row"), act = (name, label, main) => { const b = add("button", label, main ? "main" : "", row); b.dataset.act = name; };
       const [where, i] = at.split(" ");
-      if (where === "bag") { if (atStore) act("put", "Store", true); act("wear", it.rune ? "Use this rune" : "Put on", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
+      if (where === "bag") { if (atStore) act("put", "Store", true); act("wear", "Put on", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
+      if (it.rune) { row.classList.add("four"); // which of the four slots of its row
+        add("p", where === "rune" ? "Swap with slot" : "Put in slot", "dim", row);
+        H.runes[it.rune[0]].forEach((o, k) => { if (at !== `rune ${it.rune[0]} ${k}`) act(`slot ${k}`, `${(Input.device() === "pad" ? ["A", "X", "Y", "B"] : [1, 2, 3, 4])[k]}: ${o ? Spell.runeName(...o.rune) : "empty"}`, true); });
+        if (where === "rune" && W.spare(H, at)) act("off", "Take out");
+        if (where === "pouch") act("drop", wipe ? "Sure? Gone for good" : "Throw away");
+      }
       if (where === "store") act("take", "Take", true);
       if (where === "gear" && i !== "weapon") act("off", "Take off", true);
     }
@@ -201,11 +210,13 @@
     box.style.left = `${Math.max(8, x)}px`; box.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y))}px`;
   }
   // The thing to do with what lies there: put on, take off, or carry between bag and storage.
-  function main(at) { const w = at.split(" ")[0]; act(w === "bag" ? (atStore ? "put" : "wear") : w === "store" ? "take" : w === "gear" && at !== "gear weapon" ? "off" : "", at); }
+  function main(at) { const w = at.split(" ")[0]; act(w === "bag" ? (atStore ? "put" : "wear") : w === "store" ? "take" : w === "pouch" ? "wear" : w === "rune" ? "off" : w === "gear" && at !== "gear weapon" ? "off" : "", at); }
   function act(name, at = pick) {
     if (!name || !itemAt(at)) return;
     if (name === "drop" && !wipe) { wipe = true; tip(); $("tip").querySelector('[data-act="drop"]').focus(); return; }
-    ({ wear: () => W.equip(a, +at.split(" ")[1]), put: () => W.stow(a, at, "store"), take: () => W.stow(a, at, "bag"), off: () => W.stow(a, at, "bag"), drop: () => W.discard(a, at) })[name]();
+    const it = itemAt(at);
+    if (name.startsWith("slot")) W.drag(a, at, `rune ${it.rune[0]} ${name[5]}`);
+    else ({ wear: () => W.equip(a, at), put: () => W.stow(a, at, "store"), take: () => W.stow(a, at, "bag"), off: () => W.stow(a, at, it.rune ? "pouch" : "bag"), drop: () => W.discard(a, at) })[name]();
     wipe = false; pick = hover = null;
     paint();
     const f = $("sheet").querySelector(`[data-at="${at}"]`);
@@ -214,6 +225,7 @@
   }
   function click(b) {
     if (b.id === "closesheet") return close();
+    if (b.id === "tidy") { W.tidy(a); pick = hover = null; paint(); return save(); }
     if (b.dataset.tab) { tab = b.dataset.tab; pick = hover = null; wipe = false; return paint(); }
     if (b.dataset.stat) { W.spend(a, b.dataset.stat); paint(); if (!document.activeElement || document.activeElement === document.body) $("closesheet").focus(); return save(); }
     if (b.dataset.act) return act(b.dataset.act);
@@ -226,23 +238,23 @@
 
   // ---- dragging ----
   let held = null, press = null, quiet = false; // press: a finger or button is down on a thing but hasn't moved yet
-  const under = (e) => { const q = document.elementFromPoint(e.clientX, e.clientY); return q && q.closest("#sheet .cell, #trash"); };
+  const under = (e) => { const q = document.elementFromPoint(e.clientX, e.clientY); return q && q.closest("#sheet .cell, .trash"); }, bins = ["trash", "trash2"];
   function lift(e) {
     held = press.at; pick = hover = null; tip();
     const it = itemAt(held), g = picture(it); g.id = "ghost"; document.body.append(g);
     $("sheet").classList.add("dragging");
-    for (const c of $("sheet").querySelectorAll(".cell")) { const to = c.dataset.at, o = itemAt(to); c.removeAttribute("aria-pressed"); c.classList.toggle("lifted", to === held); c.classList.toggle("fits", to !== held && W.fits(it, to) && (o ? W.fits(o, held) : held !== "gear weapon" && !held.startsWith("rune"))); }
-    $("trash").classList.toggle("can", /^(bag|store)/.test(held));
+    for (const c of $("sheet").querySelectorAll(".cell")) { const to = c.dataset.at, o = itemAt(to); c.removeAttribute("aria-pressed"); c.classList.toggle("lifted", to === held); c.classList.toggle("fits", to !== held && W.fits(it, to) && (o ? W.fits(o, held) : W.spare(H, held, to))); }
+    for (const t of bins) $(t).classList.toggle("can", /^(bag|store|pouch)/.test(held));
     move(e);
   }
-  function move(e) { const g = $("ghost"); g.style.left = `${e.clientX}px`; g.style.top = `${e.clientY}px`; const u = under(e); $("trash").classList.toggle("on", !!u && u.id === "trash"); }
+  function move(e) { const g = $("ghost"); g.style.left = `${e.clientX}px`; g.style.top = `${e.clientY}px`; const u = under(e); for (const t of bins) $(t).classList.toggle("on", !!u && u.id === t); }
   function drop(e) {
     press = null;
     if (!held) return;
     const from = held, u = e && under(e);
     held = null;
-    $("ghost").remove(); $("trash").className = ""; $("sheet").classList.remove("dragging");
-    if (u && u.id === "trash" && /^(bag|store)/.test(from)) W.discard(a, from); else if (u && u.dataset.at) W.drag(a, from, u.dataset.at);
+    $("ghost").remove(); for (const t of bins) $(t).className = "trash"; $("sheet").classList.remove("dragging");
+    if (u && bins.includes(u.id) && /^(bag|store|pouch)/.test(from)) W.discard(a, from); else if (u && u.dataset.at) W.drag(a, from, u.dataset.at);
     paint(); save();
   }
   function hands() {
@@ -265,10 +277,10 @@
   const panel = () => $(Spell.Host.screen === "map" ? "atlas" : "sheet"), shown = () => Spell.Host.screen === "sheet" || Spell.Host.screen === "map";
   let byKeys = false;
   function walk([x, y]) {
-    if (pick) { pick = null; tip(); }
+    const card = pick ? [...$("tip").querySelectorAll("button")] : []; // with something picked you choose what to do with it
     byKeys = true;
     setTimeout(() => { byKeys = false; }, 0);
-    const all = [...panel().querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent), now = document.activeElement;
+    const all = card.length ? card : [...panel().querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent), now = document.activeElement;
     if (!all.includes(now)) return all[0].focus();
     const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = mid(now);
     let best = 1e9, to = null;
@@ -280,7 +292,7 @@
     if (!shown()) return false;
     if (press.dir) walk(press.dir);
     if (press.a && document.activeElement && panel().contains(document.activeElement)) document.activeElement.click();
-    if (press.b && pick) { pick = null; wipe = false; tip(); return true; }
+    if (press.b && pick) { const c = $("sheet").querySelector(`[data-at="${pick}"]`); if (c) c.focus({ preventScroll: true }); pick = null; wipe = false; tip(); return true; }
     if (press.b || press.back || press.start) { close(); return true; }
     return false;
   }

@@ -20,17 +20,27 @@
   const need = (level) => Math.round((40 * Math.pow(level, 1.2)) / 5) * 5; // experience to the next level
 
   // ---- runes and what you carry ----
-  // What a rune can carry on top of its option.
+  // What a rune can carry on top of what it does: name, what the tooltip says, and the numbers for sim.js.
   const TRAITS = {
-    swift: { name: "Swift", note: "cast 30% faster", time: 0.7 },
-    fierce: { name: "Fierce", note: "10% more spell damage", power: 1.1 },
-    lasting: { name: "Lasting", note: "marks stay 50% longer", last: 1.5 },
+    swift: { name: "Swift", note: "Cast 30% faster", time: 0.7 },
+    fierce: { name: "Fierce", note: "+10% spell damage", power: 1.1 },
+    lasting: { name: "Lasting", note: "Ground effects last 50% longer", last: 1.5 },
+    broad: { name: "Broad", note: "Ground effects 30% wider", wide: 1.3 },
+    fleet: { name: "Fleet", note: "Spells fly 25% faster", fast: 1.25 },
+    heavy: { name: "Heavy", note: "+50% posture damage by spells", crush: 1.5 },
+    thirsty: { name: "Thirsty", note: "Heals you for 6% of the spell's damage", sip: 0.06 },
+    echoing: { name: "Echoing", note: "12% chance that the spell is cast twice", again: 0.12 },
   };
-  const BAG = 30, STORE = 60;
+  const BAG = 30, STORE = 60, POUCH = 60;
 
   const makeRune = (kind, opt, q, trait) => ({ rune: [kind, opt], q: q || 0, trait: trait || null });
-  const itemName = (it) => (it.rune ? `${it.trait ? TRAITS[it.trait].name + " " : ""}${Spell.RUNES[it.rune[0]].options[it.rune[1] - 1]} rune` : gearName(it));
-  const runePower = (it) => ({ power: (1 + 0.04 * it.q) * ((it.trait && TRAITS[it.trait].power) || 1), time: (1 - 0.03 * it.q) * ((it.trait && TRAITS[it.trait].time) || 1), last: (it.trait && TRAITS[it.trait].last) || 1 });
+  const itemName = (it) => (it.rune ? `${it.trait ? TRAITS[it.trait].name + " " : ""}${Spell.runeName(...it.rune)} rune` : gearName(it));
+  function runePower(it) {
+    const r = Object.assign({ id: it.rune[1], power: 1, time: 1, last: 1, wide: 1, fast: 1, crush: 1, sip: 0, again: 0 }, it.trait && TRAITS[it.trait]);
+    delete r.name; delete r.note;
+    r.power *= 1 + 0.04 * it.q; r.time *= 1 - 0.03 * it.q;
+    return r;
+  }
 
   // ---- the adventurer; this object is what is saved ----
   // Bag and storage are rows of places, so things stay where you put them.
@@ -39,19 +49,23 @@
     const runes = [0, 1, 2, 3].map(() => [null, null, null, null]);
     runes[0][0] = makeRune(0, 1); runes[1][0] = makeRune(1, 1); runes[2][0] = makeRune(2, 1); runes[3][1] = makeRune(3, 2);
     return {
-      v: 3, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
+      v: 4, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
       gear: Object.assign(...Object.keys(SLOTS).map((k) => ({ [k]: null })), { weapon: { base: "sword", level: 0, q: 0, s: {}, m: {} } }),
-      runes, bag: empty(BAG), store: empty(STORE), opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
+      runes, pouch: empty(POUCH), bag: empty(BAG), store: empty(STORE), opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
     };
   }
   // A save from this or an older version, made whole; anything unreadable gives nothing.
   function readSave(d) {
-    if (!d || typeof d !== "object" || ![1, 2, 3].includes(d.v) || !d.stats || !Array.isArray(d.runes)) return null;
+    if (!d || typeof d !== "object" || ![1, 2, 3, 4].includes(d.v) || !d.stats || !Array.isArray(d.runes)) return null;
     const H = Object.assign(newHero(), d);
-    if (d.v < 3) { H.v = 3; H.seen = ""; if (H.map === "world") [H.x, H.y] = DOOR; } // the land was laid out anew: you start in front of your house
-    const ok = (it) => it && (it.rune ? Spell.RUNES[it.rune[0]] : GEAR[it.base]);
+    if (d.v < 3) { H.seen = ""; if (H.map === "world") [H.x, H.y] = DOOR; } // the land was laid out anew: you start in front of your house
+    const ok = (it) => it && (it.rune ? (Spell.BOOK[it.rune[0]] || {})[it.rune[1]] : GEAR[it.base]);
     const whole = (box, n) => { const all = (Array.isArray(box) ? box : []).map((it) => (ok(it) ? it : null)); while (all.length > n && all.includes(null)) all.splice(roomIn(all), 1); return all.concat(empty(n)).slice(0, n); };
     H.bag = whole(H.bag, BAG); H.store = whole(H.store, STORE);
+    H.pouch = whole(H.pouch, POUCH);
+    if (d.v < 4) for (const box of [H.bag, H.store]) box.forEach((it, k) => { const room = roomIn(H.pouch); if (it && it.rune && room >= 0) { H.pouch[room] = it; box[k] = null; } }); // runes moved out of the bag
+    H.v = 4;
+    H.runes = newHero().runes.map((first, k) => { const row = whole(d.runes[k], 4).map((it) => (it && it.rune && it.rune[0] === k ? it : null)); return row.some(Boolean) ? row : first; });
     H.gear = Object.assign(newHero().gear, d.gear);
     for (const k in H.gear) if (!ok(H.gear[k])) H.gear[k] = null;
     if (!MAPS[H.map]) Object.assign(H, { map: "home", x: 6, y: 6.5 });
@@ -83,8 +97,6 @@
     brute: { name: "Orc brute", level: 7, xp: 120, look: "brute", kit: { hp: 130, move: 0.6, swing: 1.8, blade: 2.3, force: 1.6, frail: 0.45 }, plans: { heavySwing: 4, heavyStab: 2, side: 2, spin: 2 }, pause: 60, sight: 9, gear: 1, rune: 0.35, boss: true },
     knight: { name: "Grave knight", level: 9, xp: 180, look: "grave", kit: { hp: 190, move: 0.68, swing: 1.4, blade: 2.3, force: 1.3, frail: 0.45 }, plans: { stab: 3, side: 3, heavyStab: 2, heavySwing: 2, swing: 2 }, pause: 48, sight: 8, gear: 1, rune: 0.5, parry: 0.3, boss: true },
   };
-  const FOUND = [[1, 2], [1, 3], [2, 2], [3, 1], [3, 4], [0, 2]]; // runes this part of the world holds: [which, option]
-  const FAR = [[0, 3], [0, 4], [1, 4], [2, 3], [2, 4], [3, 3]]; // and these the zones beyond, level 10 and up
   const RANGE = { stab: 3.1, heavyStab: 3.1, swing: 1.75, heavySwing: 1.8, side: 1.8, spin: 2 };
 
   // ---- maps ----
@@ -229,7 +241,6 @@
     p.kit = Object.assign({}, p.kit, F.kit); p.perks = F.perks; p.flaskHeal = 0.5 * (1 + F.perks.flask);
     p.slots = slotsOf(a.H);
     p.hp = share * p.kit.hp;
-    if (p.runes.some((v, k) => !p.slots[k][v - 1])) { p.runes = []; p.clone = null; }
   }
   function rest(a) { const p = a.s.players[0]; p.hp = p.kit.hp; p.flasks = a.H.flasks = FLASKS; }
   // Everything the save needs that lives in the fight.
@@ -404,7 +415,7 @@
   // 0 plain to 3 noble; the mythic ones lie with the rulers of the zones.
   const quality = (a, boss, level) => { const r = a.rnd() / (1 + a.s.players[0].perks.find); return r < (boss ? 0.14 : 0.02) && level > 5 ? 3 : r < (boss ? 0.5 : 0.13) ? 2 : r < (boss ? 1 : 0.5) ? 1 : 0; };
   function randomRune(a, level, boss) {
-    const from = level > 9 ? FOUND.concat(FAR) : FOUND, [k, v] = from[Math.floor(a.rnd() * from.length)], t = Object.keys(TRAITS);
+    const from = Spell.ALL_RUNES.filter(([k, v]) => Spell.BOOK[k][v][2] <= level + (boss ? 3 : 0)), [k, v] = from[Math.floor(a.rnd() * from.length)], t = Object.keys(TRAITS);
     return makeRune(k, v, quality(a, boss, 0), a.rnd() < (boss ? 0.8 : 0.4) ? t[Math.floor(a.rnd() * t.length)] : null);
   }
   const randomGear = (a, level, boss) => { const all = Object.keys(GEAR); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss, level), a.rnd); };
@@ -462,10 +473,10 @@
     a.drops = a.drops.filter((q) => {
       q.t++;
       if (q.t < 25 || Math.hypot(q.x - p.x, q.y - p.y) > 1) return true;
-      const it = q.item, room = roomIn(a.H.bag);
-      if (room < 0) { a.full = true; return true; }
-      if (it.rune && !a.H.runes[it.rune[0]][it.rune[1] - 1]) { a.H.runes[it.rune[0]][it.rune[1] - 1] = it; refit(a); a.s.events.push({ type: "loot", item: it, slotted: true }); } // a rune you had no version of goes straight in
-      else { a.H.bag[room] = it; a.s.events.push({ type: "loot", item: it }); }
+      const it = q.item, row = it.rune && a.H.runes[it.rune[0]], slot = row ? roomIn(row) : -1, box = it.rune ? "pouch" : "bag", room = roomIn(a.H[box]);
+      if (slot >= 0 && !row.some((r) => r && r.rune[1] === it.rune[1])) { row[slot] = it; refit(a); a.s.events.push({ type: "loot", item: it, slotted: true }); return false; } // a new rune goes straight into an empty slot
+      if (room < 0) { a.full = box; return true; }
+      a.H[box][room] = it; a.s.events.push({ type: "loot", item: it });
       return false;
     });
   }
@@ -507,30 +518,37 @@
 
   // ---- what the character screen does ----
   function spend(a, stat) { const H = a.H; if (H.points > 0 && STATS[stat]) { H.points--; H.stats[stat]++; refit(a); } }
-  // Places are named "bag 3", "store 12", "gear head" and "rune 0 1".
-  function boxOf(H, at) { const [w, i, j] = at.split(" "); return w === "bag" ? [H.bag, +i] : w === "store" ? [H.store, +i] : w === "gear" ? [H.gear, i] : [H.runes[i], +j]; }
+  // Places are named "bag 3", "store 12", "pouch 7", "gear head" and "rune 0 1" (the row and the slot).
+  function boxOf(H, at) { const [w, i, j] = at.split(" "); return w === "bag" ? [H.bag, +i] : w === "store" ? [H.store, +i] : w === "pouch" ? [H.pouch, +i] : w === "gear" ? [H.gear, i] : [H.runes[i], +j]; }
   const look = (H, at) => { const [box, k] = boxOf(H, at); return box[k] || null; };
   function fits(it, at) {
-    const [w, i, j] = at.split(" ");
+    const [w, i] = at.split(" ");
     if (w === "gear") return !it.rune && GEAR[it.base].slot === i.replace("2", "");
-    return w !== "rune" || (!!it.rune && it.rune[0] === +i && it.rune[1] === +j + 1);
+    if (w === "rune") return !!it.rune && it.rune[0] === +i;
+    return (w === "pouch") === !!it.rune; // runes have a place of their own
   }
+  // You are never without a weapon, and never without any rune of a row.
+  const spare = (H, from, to) => from !== "gear weapon" && (!from.startsWith("rune") || (to || "").startsWith(from.slice(0, 6)) || H.runes[+from[5]].filter(Boolean).length > 1);
   // Moves a thing to a place; what lay there comes back the other way. False when it can't.
   function drag(a, from, to) {
     const H = a.H, it = look(H, from), other = look(H, to);
     if (!it || from === to || !fits(it, to) || (other && !fits(other, from))) return false;
-    if (!other && (from === "gear weapon" || from.startsWith("rune"))) return false; // never without a weapon or a rune you own
+    if (!other && !spare(H, from, to)) return false;
     const [A, i] = boxOf(H, from), [B, j] = boxOf(H, to);
     B[j] = it; A[i] = other;
     refit(a);
     return true;
   }
-  // Where a thing would go when you put it on: for rings the empty finger first.
-  const homeOf = (H, it) => (it.rune ? `rune ${it.rune[0]} ${it.rune[1] - 1}` : "gear " + (GEAR[it.base].slot === "ring" && H.gear.ring && !H.gear.ring2 ? "ring2" : GEAR[it.base].slot));
-  const equip = (a, n) => !!a.H.bag[n] && drag(a, "bag " + n, homeOf(a.H, a.H.bag[n]));
+  // Where a thing would go when you put it on: for rings the empty finger first, for runes the slot
+  // with the same rune, then an empty one, then the last.
+  function runeHome(row, it) { const same = row.findIndex((r) => r && r.rune[1] === it.rune[1]), room = roomIn(row); return `rune ${it.rune[0]} ${same >= 0 ? same : room >= 0 ? room : 3}`; }
+  const homeOf = (H, it) => (it.rune ? runeHome(H.runes[it.rune[0]], it) : "gear " + (GEAR[it.base].slot === "ring" && H.gear.ring && !H.gear.ring2 ? "ring2" : GEAR[it.base].slot));
+  const equip = (a, at) => { const it = look(a.H, at); return !!it && drag(a, at, homeOf(a.H, it)); };
+  // The pouch in order: by row, then rune, the best first.
+  function tidy(a) { const all = a.H.pouch.filter(Boolean).sort((x, y) => x.rune[0] - y.rune[0] || x.rune[1] - y.rune[1] || y.q - x.q); a.H.pouch = all.concat(empty(POUCH - all.length)); }
   const stow = (a, from, box) => { const k = roomIn(a.H[box]); return k >= 0 && drag(a, from, `${box} ${k}`); }; // to the first free place
-  function discard(a, at) { const [box, k] = boxOf(a.H, at); if (/^(bag|store)/.test(at)) box[k] = null; }
+  function discard(a, at) { const [box, k] = boxOf(a.H, at); if (/^(bag|store|pouch)/.test(at)) box[k] = null; }
 
-  Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, FLASKS, TOP_LEVEL, POINTS, FOUND, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN, PEAK, CROWN, RAIL }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW, FURROW, WHEAT, STAIRS, RED, GREENS }, Land, DOOR, atLevel,
+  Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, POUCH, FLASKS, TOP_LEVEL, POINTS, spare, tidy, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN, PEAK, CROWN, RAIL }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW, FURROW, WHEAT, STAIRS, RED, GREENS }, Land, DOOR, atLevel,
     curve, need, total, travel, CELL, zoneAt, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, discard, drag, fits, look, homeOf, stow, fighterOf, gain, noise, hash };
 })(typeof window === "undefined" ? globalThis : window);

@@ -130,7 +130,9 @@
   // In the adventure p.slots holds the runes you own: slots[which rune][option] = { power, time, last } or nothing.
   const slotOf = (p, k, v) => (p.slots ? p.slots[k][v - 1] : null);
   const runeTime = (s, p) => { const r = slotOf(p, p.runes.length % 4, p.rune); return Math.round(s.cfg.rune * p.kit.rune * (r ? r.time : 1)); };
-  const slotted = (p, runes, what) => (p.slots ? runes.reduce((n, v, k) => n * (slotOf(p, k, v) || { [what]: 1 })[what], 1) : 1);
+  // p.parts are the runes of the spell in the making, as they lay in their slots.
+  const slotted = (p, runes, what) => (p.slots && p.parts ? runes.reduce((n, v, k) => n * ((p.parts[k] || {})[what] || 1), 1) : 1);
+  const gathered = (p, what) => (p.slots && p.parts ? p.parts.slice(0, 4).reduce((n, r) => n + ((r || {})[what] || 0), 0) : 0);
   const parryTime = (s, p) => s.cfg.parry + p.kit.parry;
 
   // The four runes of a spell, in the order they are cast.
@@ -153,12 +155,19 @@
     2: { rad: 0.25, segs: [[-0.6, 0, 0.6, 0], [0, -0.6, 0, 0.6]], speed: 9.5, share: 1, drops: [0], dropR: 0.7, gap: 0.8, range: 99 },
     3: { rad: 0.26, segs: [[-0.15, 0, 0.15, 0]], speed: 13, share: 0.35, drops: [0], dropR: 0.42, gap: 1.5, range: 12 },
     4: { rad: 0.3, segs: [[0, -1.9, 0, 1.9]], speed: 5.4, share: 0.8, drops: [-1.45, 0, 1.45], dropR: 0.6, gap: 1.7, range: 99 },
+    // Only in the adventure (see js/runes.js): lance, mine, swarm and wheel.
+    11: { rad: 0.24, segs: [[-0.9, 0, 0.9, 0]], speed: 17, share: 1, drops: [0], dropR: 0.4, gap: 1.6, range: 13 },
+    12: { rad: 0.5, segs: [[0, 0, 0, 0]], speed: 7.5, share: 1, drops: [], dropR: 0.5, gap: 99, range: 99 },
+    13: { rad: 0.22, segs: [[0, 0, 0, 0]], speed: 11, share: 0.2, drops: [0], dropR: 0.35, gap: 3.2, range: 11 },
+    14: { rad: 1, segs: [[0, 0, 0, 0]], speed: 3.6, share: 0.34, drops: [0], dropR: 0.7, gap: 1.2, range: 10 },
     5: { rad: 0.26, segs: [[-0.35, 0, 0.35, 0]], speed: 11, share: 0.4, drops: [0], dropR: 0.5, gap: 0.9, range: 5.5 }, // what a cross splits into
   };
   const BURST_R = 2.3;
   const SPLIT_AT = 4.5, SPLIT_SPIRAL = 18; // on a spiral it makes its rounds first
   const CARRY = 50; // the most frames a line can push you
-  const PATH_SPEED = { 1: 1.35, 2: 0.9, 3: 1, 4: 2.1 };
+  const PATH_SPEED = { 1: 1.35, 2: 0.9, 3: 1, 4: 2.1, 11: 0.95, 12: 1.1, 13: 1, 14: 1.2 };
+  const MINE_AT = 4, MINE_NEAR = 1.6, MINE_WAITS = 480; // a mine: how far it flies, how near it lets you come, how long it lies there
+  const TURN_AT = 7, ORBIT_R = 2.5, ORBIT_FOR = 270, BOUNCES = 5;
   const SINE_WIDE = 2.4, SINE_LONG = 12;
   const ZIG_WIDE = 1.9, ZIG_LEG = 3, ZIG_STOP = 11; // sharp dashes, with a stop at each corner
   // How hard each shape hits on each path, and how long its marks stay: [damage, floor], for
@@ -170,12 +179,28 @@
     3: [[0.7, 0.85], [0.95, 0.8], [1.5, 0.4], [0.65, 0.8]],
     4: [[0.65, 0.5], [0.85, 0.4], [1.1, 0.35], [0.45, 0.3]],
   };
+  // The same for the runes of the adventure: a row for each shape, with the paths
+  // straight, sine, spiral, zigzag, seeking, returning, orbit and ricochet. Set with tests/runes.mjs,
+  // against one enemy and against a group, so that a rune that reaches more hits less hard.
+  const REACH = {
+    1: [null, null, null, null, [0.85, 0.65], [0.8, 0.7], [0.9, 0.55], [0.8, 0.75]],
+    2: [null, null, null, null, [1.1, 0.95], [0.9, 0.7], [1.1, 0.5], [0.85, 0.25]],
+    3: [null, null, null, null, [1, 1.1], [1.25, 0.65], [0.75, 0.25], [0.7, 0.75]],
+    4: [null, null, null, null, [0.75, 0.4], [0.45, 0.2], [0.45, 0.2], [0.95, 0.5]],
+    11: [[1.05, 1.1], [1.8, 1.1], [1.3, 0.7], [1.25, 1.1], [1.05, 1.1], [0.55, 1.1], [0.3, 0.2], [1.05, 1.1]],
+    12: [[0.8, 0.75], [1.45, 1.1], [1.1, 1.1], [0.8, 0.8], [0.8, 0.7], [0.8, 0.75], [0.85, 0.95], [0.8, 0.75]],
+    13: [[1.6, 0.9], [1.8, 1.1], [1.8, 0.35], [1.8, 0.4], [1.1, 1.1], [1.15, 0.3], [1, 0.25], [1, 0.2]],
+    14: [[0.9, 1.1], [1.8, 1.1], [0.8, 0.25], [1.4, 1], [0.85, 0.4], [0.65, 0.35], [0.7, 0.2], [0.95, 1.1]],
+  };
+  const ORIGIN = { 11: 0.6, 12: 0.6, 13: 0.75, 14: 0.35 }; // how strong each of the spells of twin, echo, nova and totem is
   // gap = distance between marks left on the floor, last = how long they stay, in frames.
   const ELEMENTS = {
     1: { dmg: 20, pos: 20, stun: 26, kb: 24, gap: 0.8, last: 900 },
     2: { dmg: 24, pos: 20, stun: 26, kb: 11, gap: 0.8, last: 420 },
     3: { dmg: 20, pos: 20, stun: 26, kb: 9, gap: 0.8, last: 840 },
     4: { dmg: 18, pos: 20, stun: 52, kb: 6, gap: 2.4, last: 540, dropR: 0.95 },
+    // Only in the adventure: frost, blood, stone and storm. On the ground and against resistance they are the element in KIN.
+    11: { dmg: 17, pos: 20, stun: 22, kb: 6 }, 12: { dmg: 18, pos: 14, stun: 24, kb: 8 }, 13: { dmg: 16, pos: 44, stun: 32, kb: 32 }, 14: { dmg: 15, pos: 18, stun: 34, kb: 5 },
   };
   // Marks on the floor carry the element that left them, or what it turned into.
   const WATER = 1, FIRE = 2, GRASS = 3, STATIC = 4, LIVE_WATER = 5, STEAM = 6, BARRIER = 7;
@@ -185,6 +210,8 @@
   const REACT_EVERY = 4; // electricity crosses a puddle one mark per this many frames
   const BURN_EVERY = 12; // and fire crosses vines slower
   const FIRE_DPS = 6;
+  const KIN = { 1: 1, 2: 2, 3: 3, 4: 4, 11: 1, 12: 2, 13: 3, 14: 4 };
+  const FROST = 11, BLOOD = 12, STONE = 13, STORM = 14, CHILL_FOR = 150, CHILL_SLOW = 0.45;
   const VINE_SLOW = 0.45;
   const SHOCK_STUN = 16;
   const SHOCK_EVERY = 110;
@@ -374,9 +401,11 @@
     } else if (p.state === "rune") {
       if (p.t >= runeTime(s, p)) {
         if (p.runes.length === 4) p.runes = []; // a fifth rune starts a new spell
-        p.runes.push(p.rune);
-        if (p.runes.length === 1) p.clone = p.rune === 3 ? { x: p.x, y: p.y } : null;
-        s.events.push({ type: "rune", who: i, slot: p.runes.length - 1, value: p.rune });
+        const part = slotOf(p, p.runes.length, p.rune), what = part ? part.id : p.rune; // the adventure: whatever rune lies in that slot
+        if (p.slots) p.parts = (p.parts || []).slice(0, p.runes.length).concat(part);
+        p.runes.push(what);
+        if (p.runes.length === 1) p.clone = what === 3 ? { x: p.x, y: p.y } : null;
+        s.events.push({ type: "rune", who: i, slot: p.runes.length - 1, value: what });
         setState(p, "free");
       }
     } else if (p.state === "cast") {
@@ -433,7 +462,7 @@
     let tx = 0, ty = 0, grip = 0.38;
     const walk = s.cfg.move * p.kit.move;
     if (p.state === "free" || p.state === "rune" || p.state === "cast" || p.state === "drink") {
-      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW + (p.perks ? (1 - VINE_SLOW) * p.perks.vines : 0) : 1) * (p.state === "free" && p.lead > 0 ? WINDED : 1);
+      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW + (p.perks ? (1 - VINE_SLOW) * p.perks.vines : 0) : 1) * (p.state === "free" && p.lead > 0 ? WINDED : 1) * (p.chill > 0 ? CHILL_SLOW : 1);
       tx = inp.mx * v;
       ty = inp.my * v;
     } else if (p.state === "attack") {
@@ -602,7 +631,7 @@
   // Where player i's spell appears and which way it goes, if released now.
   function spellStart(s, i) {
     const p = s.players[i], foe = foeOf(s, i), kind = p.runes[0];
-    if (kind === 1) return { x: p.x, y: p.y, dx: p.fx, dy: p.fy };
+    if (kind === 1 || kind > 10) return { x: p.x, y: p.y, dx: p.fx, dy: p.fy };
     let x = 0, y = 0;
     if (kind === 2) { x = foe.x * 2 - p.x; y = foe.y * 2 - p.y; }
     if (kind === 3 && p.clone) { x = p.clone.x; y = p.clone.y; }
@@ -630,20 +659,24 @@
       const c = sin(turnBy + PI / 2), n = sin(turnBy), dx = o.dx * c - o.dy * n, dy = o.dy * c + o.dx * n;
       return { id: 0, cast, who, shape, el, path, ox: o.x, oy: o.y, dx, dy, x: o.x, y: o.y, hx: dx, hy: dy, sx: 0, sy: 0, along: 0, dist: 0, turn: 0, t: 0, wait: 0, mark: 1.2, pushed: 0, hit: false, met: [], split: 0, pow: 1, last: 1 };
     };
+    const round = path === 3 || path === 13;
+    if (shape === 13) return [0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const q = one(round ? (k * PI) / 4 : (((k * 5) % 8) / 7 - 0.5) * 0.55); q.hold = k * 6; return q; });
     if (shape !== 3) return [one(0)];
     // On a spiral the shards leave in all directions, otherwise in a fan.
-    return [-2, -1, 0, 1, 2].map((k) => one(path === 3 ? (k * 2 * PI) / 5 : k * 0.27));
+    return [-2, -1, 0, 1, 2].map((k) => one(round ? (k * 2 * PI) / 5 : k * 0.27));
   }
   // The four bolts of a cross, along its arms.
   const quarters = (q) => [[q.hx, q.hy], [-q.hy, q.hx], [q.hy, -q.hx], [-q.hx, -q.hy]].map(([dx, dy]) => {
     const [b] = volley(5, 1, q.el, q.who, q.cast, { x: q.x, y: q.y, dx, dy });
     b.split = q.path; // remembers the path it came from, for its damage
     b.pow = q.pow; b.last = q.last;
+    if (q.extra) Object.assign(b, q.extra, { extra: q.extra });
     return b;
   });
 
   // Swinging paths may lean out over the edge and come back; what counts is the line they follow.
   function ended(s, q) {
+    if (q.path > 11) return q.over || q.t > 700;
     if (q.t >= SPELL_LIFE || (q.path !== 3 && q.dist > SHAPES[q.shape].range)) return true;
     if (q.path === 3) return SPIRAL_OUT * q.turn > SPIRAL_REACH;
     if (s.world) return q.along > ARENA_R;
@@ -651,23 +684,110 @@
     return x * x + y * y > ARENA_R * ARENA_R;
   }
 
-  const power = (shape, path) => BALANCE[shape][path - 1][0];
-  const stay = (q) => (q.shape === 5 ? BALANCE[2][q.split - 1] : BALANCE[q.shape][q.path - 1])[1];
+  const even = (shape, path) => (shape < 10 && path < 10 ? BALANCE[shape][path - 1] : REACH[shape][path < 10 ? path - 1 : path - 7]);
+  const power = (shape, path) => even(shape, path)[0];
+  const stay = (q) => (q.shape === 5 ? even(2, q.split) : even(q.shape, q.path))[1];
   const strength = (q) => (q.shape === 5 ? power(2, q.split) : power(q.shape, q.path));
   // The most a whole spell can do to one fighter; the shards of a star add up to it.
-  const spellDamage = (s, runes, p) => (p ? p.kit.spell : 1) * ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell * (p ? slotted(p, runes, "power") * school(p, runes[3]) : 1);
+  const spellDamage = (s, runes, p) => (p ? p.kit.spell : 1) * ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell * (p ? slotted(p, runes, "power") * school(p, KIN[runes[3]]) * (ORIGIN[runes[0]] || 1) : 1);
 
   function release(s, p, i) {
-    const o = spellStart(s, i), [origin, shape, path, el] = p.runes, cast = s.nextId++;
-    const pow = slotted(p, p.runes, "power"), last = slotted(p, p.runes, "last");
-    for (const q of volley(shape, path, el, i, cast, o)) { q.id = s.nextId++; q.pow = pow; q.last = last; s.spells.push(q); }
-    s.events.push({ type: "release", who: i, el, origin, shape, x: o.x, y: o.y });
+    const o = spellStart(s, i), [origin, shape, path, rune] = p.runes, el = KIN[rune], cast = s.nextId++;
+    const spell = { shape, path, el, who: i, pow: slotted(p, p.runes, "power"), last: slotted(p, p.runes, "last"), round: origin === 1 || origin > 10 };
+    if (p.slots) spell.extra = { skin: rune, fast: slotted(p, p.runes, "fast"), wide: slotted(p, p.runes, "wide"), crush: slotted(p, p.runes, "crush"), sip: gathered(p, "sip"), bare: rune === BLOOD || rune === STONE };
+    if (origin > 10) from(s, p, spell, origin, o);
+    else shoot(s, spell, o, 1, cast);
+    if (p.slots && s.rnd && s.rnd() < gathered(p, "again")) later(s, { t: 22, spell, o, part: 1, n: 1 });
+    s.events.push({ type: "release", who: i, el, skin: p.slots ? rune : undefined, origin, shape, x: o.x, y: o.y });
     p.runes = [];
     p.clone = null;
   }
+  function shoot(s, spell, o, part, cast) {
+    for (const q of volley(spell.shape, spell.path, spell.el, spell.who, cast || s.nextId++, o)) { q.id = s.nextId++; q.pow = spell.pow * part; q.last = spell.last * (part < 1 ? 0.55 : 1); /* many spells, short marks */ if (spell.extra) Object.assign(q, spell.extra, { extra: spell.extra }); if (spell.path === 13) q.round = spell.round; s.spells.push(q); }
+  }
+  const later = (s, what) => { (s.later = s.later || []).push(what); };
+  // The origins of the adventure, which cast a spell more than once.
+  function from(s, p, spell, origin, o) {
+    const part = ORIGIN[origin];
+    if (origin === 11) { // from both sides, to where you aim
+      const f = foeOf(s, spell.who), d = f && f !== p && !f.off ? Math.max(2.5, Math.min(9, Math.hypot(f.x - p.x, f.y - p.y))) : 6;
+      for (const k of [-1, 1]) {
+        let x = o.x - o.dy * 1.8 * k, y = o.y + o.dx * 1.8 * k;
+        if (inSolid(s, x, y, 0.2)) { x = o.x; y = o.y; }
+        const dx = o.x + o.dx * d - x, dy = o.y + o.dy * d - y, l = Math.hypot(dx, dy) || 1;
+        shoot(s, spell, { x, y, dx: dx / l, dy: dy / l }, part);
+      }
+    } else if (origin === 12) { shoot(s, spell, o, part); later(s, { t: 50, spell, o, part, n: 1 }); }
+    else if (origin === 13) { // one shard or spark for each direction, of the others a whole spell
+      const thin = spell.shape === 3 || spell.shape === 13, n = thin ? 10 : 6, cast = s.nextId++;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * 2 * PI, c = Math.cos(a), z = Math.sin(a), at = s.spells.length;
+        shoot(s, spell, { x: o.x, y: o.y, dx: o.dx * c - o.dy * z, dy: o.dy * c + o.dx * z }, thin ? part * 2.4 : part, cast);
+        if (thin) { const q = s.spells[at + (spell.shape === 3 ? 2 : 0)]; q.hold = 0; q.dx = q.hx = o.dx * c - o.dy * z; q.dy = q.hy = o.dy * c + o.dx * z; s.spells.length = at; s.spells.push(q); }
+      }
+    } else later(s, { t: 12, spell, o, part, n: 4, every: 55, totem: true, x: o.x + o.dx * 0.9, y: o.y + o.dy * 0.9 });
+  }
+  // Echoes and totems: spells that are still to come.
+  function due(s) {
+    for (const w of s.later) if (--w.t <= 0) {
+      let o = w.o;
+      if (w.totem) {
+        const f = nearest(s, w.spell.who, w.x, w.y, 10);
+        if (!f) { w.t = 10; w.idle = (w.idle || 0) + 10; if (w.idle > 480) w.n = 0; continue; }
+        const dx = f.x - w.x, dy = f.y - w.y, l = Math.hypot(dx, dy) || 1; o = { x: w.x, y: w.y, dx: dx / l, dy: dy / l };
+      }
+      shoot(s, w.spell, o, w.part); w.n--; w.t = w.every || 0;
+      s.events.push({ type: "release", who: w.spell.who, el: w.spell.el, skin: w.spell.extra ? w.spell.extra.skin : w.spell.el, origin: 1, shape: w.spell.shape, x: o.x, y: o.y });
+    }
+    s.later = s.later.filter((w) => w.n > 0);
+  }
+  function nearest(s, who, x, y, reach, not) {
+    let best = reach * reach, at = null;
+    s.players.forEach((f, j) => { if (!foes(s, who, j) || gone(f) || f.hp <= 0 || (not && not.includes(j))) return; const d = (f.x - x) * (f.x - x) + (f.y - y) * (f.y - y); if (d < best) { best = d; at = f; } });
+    return at;
+  }
+  const again = (s, q) => { q.cast = s.nextId++; q.met = []; }; // it may hit the same enemy once more
+
+  // The paths of the adventure: seeking, returning, orbit and ricochet.
+  function roam(s, q) {
+    const v = (SHAPES[q.shape].speed * PATH_SPEED[q.path] * (q.fast || 1)) / FPS, o = s.players[q.who];
+    let x = q.x, y = q.y;
+    q.t++;
+    if (q.path === 13) {
+      if (q.t === 1) { q.turn = Math.atan2(q.dy, q.dx); q.from = q.turn; }
+      const mx = q.round ? o.x : q.ox, my = q.round ? o.y : q.oy, r = Math.min(ORBIT_R, 0.8 + q.t * 0.08);
+      q.turn += Math.max(v, 0.09) / ORBIT_R;
+      x = mx + Math.cos(q.turn) * r; y = my + Math.sin(q.turn) * r;
+      if (q.turn - q.from > 2 * PI) { q.from = q.turn; again(s, q); }
+      if (q.t > ORBIT_FOR) q.over = true;
+      q.hx = -Math.sin(q.turn); q.hy = Math.cos(q.turn);
+      q.sx = x - q.x; q.sy = y - q.y; q.x = x; q.y = y; q.dist += v;
+      return;
+    }
+    const steer = (tx, ty, k) => { const l = Math.hypot(tx - q.x, ty - q.y) || 1, hx = q.hx + ((tx - q.x) / l) * k, hy = q.hy + ((ty - q.y) / l) * k, m = Math.hypot(hx, hy) || 1; q.hx = hx / m; q.hy = hy / m; };
+    if (q.path === 11) { const f = nearest(s, q.who, q.x, q.y, 9, q.met); if (f) steer(f.x, f.y, 0.09); }
+    if (q.path === 12) {
+      if (!q.back && (q.dist > TURN_AT || inSolid(s, q.x + q.hx * v, q.y + q.hy * v, 0.2))) { q.back = true; again(s, q); }
+      if (q.back) { steer(o.x, o.y, q.turn = Math.min(1, q.turn + 0.03)); if ((o.x - q.x) ** 2 + (o.y - q.y) ** 2 < 0.5 || q.dist > 26) q.over = true; }
+    }
+    if (q.path === 14) {
+      if (inSolid(s, q.x + q.hx * v, q.y, 0.2)) { q.hx = -q.hx; bounce(s, q); }
+      if (inSolid(s, q.x, q.y + q.hy * v, 0.2)) { q.hy = -q.hy; bounce(s, q); }
+      if (q.dist > 24) q.over = true;
+    }
+    q.sx = q.hx * v; q.sy = q.hy * v; q.x += q.sx; q.y += q.sy; q.dist += v; q.along = q.dist;
+  }
+  function bounce(s, q, last) {
+    if ((q.turn += 1) > BOUNCES) { q.over = true; return; }
+    again(s, q);
+    if (last === undefined) return;
+    q.met.push(last);
+    const f = nearest(s, q.who, q.x, q.y, 7, q.met), dx = f ? f.x - q.x : -q.hx, dy = f ? f.y - q.y : -q.hy, l = Math.hypot(dx, dy) || 1;
+    q.hx = dx / l; q.hy = dy / l;
+  }
 
   function fly(q) {
-    const v = (SHAPES[q.shape].speed * PATH_SPEED[q.path]) / FPS;
+    const v = (SHAPES[q.shape].speed * PATH_SPEED[q.path] * (q.fast || 1)) / FPS;
     let across = 0;
     q.t++;
     if (q.wait > 0) { q.wait--; q.sx = q.sy = 0; return; }
@@ -709,9 +829,10 @@
   }
 
   function leaveMark(s, q, x, y, r) {
+    if (q.bare) return;
     if ((!s.world && x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2)) || inSolid(s, x, y, 0.1) || overPit(s, x, y)) return;
     const o = s.players[q.who], X = o.perks;
-    if (X) r *= 1 + X.wide;
+    if (X) r *= (1 + X.wide) * (q.wide || 1);
     s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * stay(q) * q.last * (X ? 1 + X.last : 1)) });
     if (s.world) s.marks[s.marks.length - 1].hot = o.kit.spell * (1 + (X ? X.burn : 0)); // stronger casters leave hotter fires
     if (s.marks.length > 320) s.marks.shift();
@@ -833,21 +954,40 @@
       s.events.push({ type: "parry", who: to, x: q.x, y: q.y });
       return true;
     }
-    const E = ELEMENTS[q.el], S = SHAPES[q.shape];
+    const E = ELEMENTS[q.skin || q.el], S = SHAPES[q.shape], had = p.hp;
     if (p.struck !== q.cast) { p.struck = q.cast; p.taken = 0; }
     const share = Math.min(S.share, 1 - p.taken), small = S.share < 0.6;
     if (share <= 0.001) return false;
     p.taken += share;
     const l = Math.sqrt(nx * nx + ny * ny);
     if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
-    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell * s.players[q.who].kit.spell * q.pow * school(s.players[q.who], q.el), E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun, q.el, s.players[q.who]); // being carried is long enough by itself
+    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell * s.players[q.who].kit.spell * q.pow * school(s.players[q.who], q.el), E.pos * share * (q.crush || 1), small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun, q.el, s.players[q.who]); // being carried is long enough by itself
+    if (q.skin) twist(s, q, p, to, had - p.hp);
     const kb = E.kb * (small ? 0.4 : q.shape === 4 ? 0.2 : 1);
     p.kx = nx * kb; p.ky = ny * kb;
     s.freeze = Math.max(s.freeze, Math.round((small ? 3 : 9) * s.cfg.hitstop));
-    s.events.push({ type: "spellHit", who: q.who, target: to, el: q.el, shape: q.shape, small, x: p.x, y: p.y, nx, ny, power: kb });
-    if (q.shape !== 1) for (const [ox, oy] of small ? [[0, 0]] : [[0, 0], [0.9, 0], [-0.45, 0.8], [-0.45, -0.8]]) leaveMark(s, q, p.x + ox, p.y + oy, small ? 0.6 : 0.8);
+    s.events.push({ type: "spellHit", who: q.who, target: to, el: q.el, skin: q.skin, shape: q.shape, small, x: p.x, y: p.y, nx, ny, power: kb });
+    if (!bursts(q)) for (const [ox, oy] of small ? [[0, 0]] : [[0, 0], [0.9, 0], [-0.45, 0.8], [-0.45, -0.8]]) leaveMark(s, q, p.x + ox, p.y + oy, small ? 0.6 : 0.8);
     return false;
   }
+
+  // What frost, blood and storm do besides the damage, and runes that heal.
+  function twist(s, q, p, to, dealt) {
+    const o = s.players[q.who], back = q.sip + (q.skin === BLOOD ? 0.25 : 0);
+    if (back > 0 && dealt > 0) o.hp = Math.min(o.kit.hp, o.hp + dealt * back);
+    if (q.skin === FROST) p.chill = CHILL_FOR;
+    if (q.skin === STORM) {
+      const met = [to];
+      for (let k = 0; k < 2; k++) {
+        const f = nearest(s, q.who, p.x, p.y, 4.5, met);
+        if (!f) break;
+        met.push(s.players.indexOf(f));
+        hurt(s, f, dealt * 0.45, 8, 14, q.el, o);
+        s.events.push({ type: "arc", x: p.x, y: p.y, tx: f.x, ty: f.y, skin: q.skin });
+      }
+    }
+  }
+  const bursts = (q) => q.shape === 1 || q.shape === 12;
 
   function burst(s, q) {
     const d = Math.sqrt(q.x * q.x + q.y * q.y), max = s.world ? 1e9 : ARENA_R - 0.4;
@@ -856,7 +996,7 @@
     const covered = s.players.map((p, j) => foes(s, q.who, j) && shielded(s, q, p));
     for (const m of s.marks) if (m.src !== q.cast && m.el !== q.el && near(m, BURST_R + m.r * 0.5)) affect(s, m, q.el, q.cast);
     breakBarriers(s, (m) => m.src !== q.cast && m.from !== q.cast && near(m, BURST_R));
-    s.events.push({ type: "burst", who: q.who, el: q.el, x: q.x, y: q.y, r: BURST_R });
+    s.events.push({ type: "burst", who: q.who, el: q.el, skin: q.skin, x: q.x, y: q.y, r: BURST_R });
     s.players.forEach((p, j) => {
       if (foes(s, q.who, j) && s.phase === "fight" && !covered[j] && !passes(p) && near(p, BURST_R + BODY_R)) strike(s, q, p, p.x - q.x + q.hx * 0.6, p.y - q.y + q.hy * 0.6, j);
     });
@@ -866,9 +1006,13 @@
 
   function moveSpells(s) {
     const born = [];
+    if (s.later && s.later.length) due(s);
     for (const q of s.spells) {
-      const S = SHAPES[q.shape], E = ELEMENTS[q.el];
-      fly(q);
+      if (q.hold > 0) { q.hold--; q.sx = q.sy = 0; continue; }
+      const S = SHAPES[q.shape], E = ELEMENTS[q.el], thru = q.path === 13;
+      if (q.shape === 12 && q.rest) { q.rest--; q.sx = q.sy = 0; if (!q.rest || nearest(s, q.who, q.x, q.y, MINE_NEAR)) { q.done = true; burst(s, q); } continue; }
+      if (q.path > 10) roam(s, q); else fly(q);
+      if (q.shape === 12 && q.path !== 13 && (q.dist >= MINE_AT || inSolid(s, q.x, q.y, 0.25))) { if (inSolid(s, q.x, q.y, 0.25)) { q.x -= q.sx; q.y -= q.sy; } q.rest = MINE_WAITS; continue; }
       if (q.dist >= q.mark) {
         q.mark += Math.max(E.gap, S.gap);
         for (const o of S.drops) leaveMark(s, q, q.x - q.hy * o, q.y + q.hx * o, E.dropR ? E.dropR * (S.dropR < 0.5 ? 0.6 : 1) : S.dropR);
@@ -880,9 +1024,9 @@
       if (s.phase === "fight" && !out) s.players.forEach((p, j) => { if (foes(s, q.who, j) && !passes(p) && spellTouches(q, p)) met.push(j); });
       if (wall) {
         q.done = true;
-        if (q.shape !== 1) breakBarriers(s, (m) => (m.x - wall.x) * (m.x - wall.x) + (m.y - wall.y) * (m.y - wall.y) < 1.7);
-      } else if (ended(s, q) || inSolid(s, q.x, q.y, 0.2)) q.done = true;
-      else if (met.length && q.shape === 1) q.done = true;
+        if (!bursts(q)) breakBarriers(s, (m) => (m.x - wall.x) * (m.x - wall.x) + (m.y - wall.y) * (m.y - wall.y) < 1.7);
+      } else if (ended(s, q) || (!thru && inSolid(s, q.x, q.y, 0.2))) q.done = true;
+      else if (met.length && bursts(q)) q.done = true;
       else if (met.length && q.shape === 4) { // the wave hits each fighter once, and carries whoever it has hit
         for (const j of met) {
           const p = s.players[j];
@@ -890,16 +1034,24 @@
           else if (strike(s, q, p, q.hx, q.hy, j)) q.done = true;
           else { q.hit = true; q.met.push(j); }
         }
+      } else if (met.length && q.shape === 11) { // the lance goes through them all
+        for (const j of met) if (!q.met.includes(j)) { q.met.push(j); if (strike(s, q, s.players[j], q.hx, q.hy, j)) q.done = true; }
+      } else if (met.length && q.shape === 14) { // the wheel rolls over them
+        q.rolled = q.rolled || {};
+        for (const j of met) if (q.t - (q.rolled[j] || -99) >= 26) { q.rolled[j] = q.t; if (strike(s, q, s.players[j], q.hx, q.hy, j)) q.done = true; }
       } else if (met.length) {
         const j = met[0], p = s.players[j], dx = p.x - q.x, dy = p.y - q.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (q.met.includes(j)) continue;
         strike(s, q, p, dx / d + q.hx, dy / d + q.hy, j);
-        q.done = true;
-      } else if (q.shape === 2 && q.dist >= (q.path === 3 ? SPLIT_SPIRAL : SPLIT_AT)) {
+        if (q.path === 14 && q.turn < BOUNCES) bounce(s, q, j);
+        else if (q.path === 12 && !q.back) { q.back = true; again(s, q); q.met.push(j); }
+        else q.done = true;
+      } else if (q.shape === 2 && q.path !== 12 && q.path !== 13 && q.dist >= (q.path === 3 ? SPLIT_SPIRAL : SPLIT_AT)) {
         q.done = true;
         for (const b of quarters(q)) { b.id = s.nextId++; born.push(b); }
-        s.events.push({ type: "split", who: q.who, el: q.el, x: q.x, y: q.y });
+        s.events.push({ type: "split", who: q.who, el: q.el, skin: q.skin, x: q.x, y: q.y });
       }
-      if (q.done && q.shape === 1) burst(s, q);
+      if (q.done && bursts(q)) burst(s, q);
     }
     s.spells = s.spells.filter((q) => !q.done).concat(born);
     for (const m of s.marks) m.t--;
@@ -1136,7 +1288,7 @@
       if (p.off) continue;
       if (undecided(p) && p.t === moveOf(p).su - 1) p.wait++;
       else p.t++;
-      p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++; p.safe--;
+      p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++; p.safe--; if (p.chill) p.chill--;
       think(s, p, i, ins[i]);
     }
     for (let i = 0; i < N; i++) if (!P[i].off) travel(s, P[i], i, ins[i]);
@@ -1159,5 +1311,5 @@
     return s;
   }
 
-  Object.assign(Spell, { player, foeOf, tile, setState, FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, HEROES, moveOf, runeTime, parryTime, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
+  Object.assign(Spell, { player, foeOf, tile, setState, FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, REACH, ORIGIN, KIN, HEROES, moveOf, runeTime, parryTime, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

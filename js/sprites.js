@@ -28,6 +28,9 @@
     2: ["#8c1f1c", "#f0692a", "#ffd257", "#fff6c9"],
     3: ["#1f4d33", "#3fa045", "#b8ee6a", "#f4ffd0"],
     4: ["#5a2f96", "#f7d93a", "#fff7b0", "#ffffff"],
+    // frost, blood, stone and storm
+    11: ["#3f7391", "#9fd8e8", "#e2f7fb", "#ffffff"], 12: ["#4a0f24", "#b3223f", "#e8657a", "#ffd3d3"],
+    13: ["#46372c", "#94795a", "#c9b08a", "#efe2c4"], 14: ["#27306e", "#6f86e8", "#c0d0ff", "#ffffff"],
   };
 
   // ---- knights ----
@@ -465,6 +468,10 @@
       if (kind === 4) { const w = 0.34 * k, h = 2.1 - (1 - k) * 0.5; c.moveTo(-0.5, -h); c.quadraticCurveTo(0.35 + w * 1.6, 0, -0.5, h); c.quadraticCurveTo(0.3 - w * 1.6, 0, -0.5, -h); }
       if (kind === 5) for (const [x, y] of [[0.62, 0], [0, 0.3], [-0.62, 0], [0, -0.3]]) c.lineTo(x * k, y * k);
       if (kind === 6) for (let i = 0; i < 10; i++) { const r = (i % 2 ? 0.24 : 0.55) * k, a = (i / 10) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      if (kind === 11) for (const [x, y] of [[1.45, 0], [0.7, 0.3], [0.5, 0.12], [-1.2, 0.17], [-1.45, 0], [-1.2, -0.17], [0.5, -0.12], [0.7, -0.3]]) c.lineTo(x * (0.6 + 0.4 * k), y * k);
+      if (kind === 12) for (let i = 0; i < 16; i++) { const r = (i % 2 ? 0.44 : 0.74) * k, a = (i / 16) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      if (kind === 13) for (const [x, y] of [[0.42, 0], [0, 0.24], [-0.5, 0], [0, -0.24]]) c.lineTo(x * k, y * k);
+      if (kind === 14) for (let i = 0; i < 24; i++) { const r = (i % 3 === 2 ? 0.82 : 1.06) * k, a = (i / 24) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
       c.closePath();
     });
   }
@@ -475,6 +482,7 @@
       p.path(shape(kind, 1), rot, (x, y) => (hash(x + beat * 31, y) < 0.16 ? C[2] : C[1]));
       p.path(shape(kind, thin), rot, C[2]);
       p.path(shape(kind, thin * 0.5), rot, C[3]);
+      if (kind === 14) for (let i = 0; i < 3; i++) { const a = rot + (i / 3) * Math.PI; p.line(Math.cos(a) * 13, Math.sin(a) * 13, -Math.cos(a) * 13, -Math.sin(a) * 13, C[0], 1); }
       p.outline(C[0]);
       p.outline(INK);
     });
@@ -490,9 +498,18 @@
     });
   });
 
+  // The totem of the totem rune: a carved post with a glowing head in the colour of the spell.
+  const totem = (el, lit) => sprite(`to${el}|${lit}`, 30, 46, (p) => {
+    const C = EL[el];
+    p.rect(-4, -12, 8, 22, WOOD[1]); p.rect(-4, -12, 3, 22, WOOD[2]); p.rect(-6, 7, 12, 4, WOOD[0]);
+    p.rect(-6, -14, 12, 3, WOOD[3]); p.rect(-3, -8, 2, 3, C[1]); p.rect(1, -8, 2, 3, C[1]); p.rect(-2, -2, 4, 1, C[1]);
+    p.disc(0, -18, lit ? 5 : 4, C[1]); p.disc(-1, -19, lit ? 3 : 2, C[lit ? 3 : 2]);
+    p.outline(INK);
+  });
+
   // The circle under a caster. Origin is the ring, shape the figure, path the line, element the colour.
   function sigil(runes) {
-    return sprite("sg" + runes.join(""), 60, 60, (p) => {
+    return sprite("sg" + runes.join("."), 60, 60, (p) => {
       const [o, sh, way, el] = runes, C = EL[el || 0], R = 1.3;
       const ring = (r, w) => p.each((x, y) => (Math.abs(Math.hypot(x, y) - r) < w ? C[1] : null));
       if (o) ring(R * PPU, 1.1);
@@ -500,6 +517,10 @@
       if (o === 2) for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + TAU / 8; for (let k = -2; k <= 2; k++) p.disc(Math.cos(a + k * 0.07) * (R * PPU + 5 - Math.abs(k) * 2), Math.sin(a + k * 0.07) * (R * PPU + 5 - Math.abs(k) * 2), 0.8, C[1]); }
       if (o === 3) for (const x of [-R * PPU, R * PPU]) { p.disc(x, 0, 4, C[1]); p.disc(x, 0, 2, C[0]); }
       if (o === 4) for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; p.line(Math.cos(a) * 16, Math.sin(a) * 16, Math.cos(a) * 25, Math.sin(a) * 25, C[1], 2); }
+      if (o === 11) for (const x of [-1, 1]) for (let k = -4; k <= 4; k++) p.disc(x * (R * PPU + 4 - Math.abs(k) * 0.5), k * 2, 0.9, C[1]);
+      if (o === 12) ring(R * PPU + 4, 0.6);
+      if (o === 13) for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; p.line(Math.cos(a) * 21, Math.sin(a) * 21, Math.cos(a) * 27, Math.sin(a) * 27, C[1], 2); }
+      if (o === 14) for (const y of [-R * PPU, R * PPU]) p.rect(-3, y - 3, 6, 6, C[1]);
       if (sh) p.path(shape(sh, sh === 4 ? 0.7 : 0.95), sh === 3 ? -TAU / 4 : 0, (x, y) => (el || (x + y) & 1 ? C[1] : C[2]));
       if (way) {
         const line = path((c) => {
@@ -508,6 +529,10 @@
             if (way === 1) c.lineTo(x, 0);
             if (way === 2) c.lineTo(x, 0.34 * Math.sin(k * TAU * 1.5));
             if (way === 3) c.lineTo(1.05 * k * Math.cos(k * TAU * 2), 1.05 * k * Math.sin(k * TAU * 2));
+            if (way === 11) c.lineTo(x, 0.7 * k * k - 0.2);
+            if (way === 12) c.lineTo(1.05 * Math.cos(k * TAU * 0.86 + 0.4), 0.45 * Math.sin(k * TAU * 0.86 + 0.4));
+            if (way === 13) c.lineTo(0.72 * Math.cos(k * TAU * 0.92), 0.72 * Math.sin(k * TAU * 0.92));
+            if (way === 14) c.lineTo(x, -0.5 + Math.abs(((k * 2) % 1) * 2 - 1));
             if (way === 4) c.lineTo(x, 0.36 * (Math.abs(((k * 3 + 0.25) % 1) * 4 - 2) - 1));
           }
         });
@@ -569,5 +594,5 @@
     for (let j = -2; j <= 2; j++) { const q = (d / FINE) * TAU + j * 0.5, n = 26 - Math.abs(j) * 5; let x = 0, y = 0; for (let i = 1; i <= 4; i++) { const nx = Math.cos(q + (hash(i, j + 5) - 0.5) * 0.5) * (n * i) / 4, ny = Math.sin(q + (hash(i, j + 5) - 0.5) * 0.5) * (n * i) / 4; p.line(x, y, nx, ny, INK, i < 3 ? 2 : 1); x = nx; y = ny; } }
   }); };
 
-  Spell.Art = { blast, KNIGHTS, EL, DIRS, dirOf, knight, knightKey, cape, sword, glove, shadow, slash, warning, bolt, sigil, pool, flame, bramble, spark, glint, logs, puff, star, ring, crack, flat, LOOKS, dress, lit };
+  Spell.Art = { blast, totem, KNIGHTS, EL, DIRS, dirOf, knight, knightKey, cape, sword, glove, shadow, slash, warning, bolt, sigil, pool, flame, bramble, spark, glint, logs, puff, star, ring, crack, flat, LOOKS, dress, lit };
 })();

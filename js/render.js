@@ -144,7 +144,7 @@
       if (e.type === "level") { const h = s.players[0]; wave(h.x, h.y, 3, 0.03, "#ffd257"); burst(h.x, h.y, 50, 9, STEEL, 2); say(h.x, h.y, `Level ${e.level}`); }
       if (e.type === "chest") burst(e.x, e.y, 30, 7, STEEL, 2);
       if (e.type === "drink") { burst(p.x, p.y, 20, 5, ["#ff7d5e", "#ffd3c4", "#ffffff"], 2); wave(p.x, p.y, 1.4, 0.05, "#ff7d5e"); }
-      if (e.type === "locked") say(p.x, p.y, `No ${Spell.RUNES[e.slot].options[e.value - 1]} rune`);
+      if (e.type === "locked") say(p.x, p.y, `No rune in slot ${e.value}`);
       if (e.type === "attack") lookOf(e.who).trail = 0;
       if (e.type === "hit") {
         lookOf(e.target).flash = 1;
@@ -173,20 +173,21 @@
       if (e.type === "fall") { say(e.x, e.y, "Falls"); burst(e.x, e.y, 14, 6, CHIPS, 2); jolt(0.25); }
       if (e.type === "climb") { wave(e.x, e.y, 1.8, 0.05, "#fff3b0"); burst(e.x, e.y, 14, 5, STEEL, 1); }
       if (e.type === "vent") { burst(e.x, e.y, 26, 11, EL[2].slice(1), 3); wave(e.x, e.y, e.r + 0.4, 0.05, EL[2][2]); }
-      if (e.type === "rune") { wave(p.x, p.y, 1.5, 0.06); say(p.x, p.y, Spell.RUNES[e.slot].options[e.value - 1]); }
-      if (e.type === "release") { burst(e.x, e.y, 16, 7, EL[e.el].slice(1), 2); wave(e.x, e.y, 1.6, 0.06, EL[e.el][2]); }
+      if (e.type === "rune") { wave(p.x, p.y, 1.5, 0.06); say(p.x, p.y, Spell.runeName(e.slot, e.value)); }
+      if (e.type === "release") { burst(e.x, e.y, 16, 7, EL[e.skin || e.el].slice(1), 2); wave(e.x, e.y, 1.6, 0.06, EL[e.skin || e.el][2]); }
       if (e.type === "spellHit") {
         lookOf(e.target).flash = 1;
-        burst(e.x, e.y, e.small ? 14 : 40, e.small ? 9 : 13, EL[e.el].slice(1), 2);
-        wave(e.x, e.y, e.small ? 1.1 : 2.2, e.small ? 0.08 : 0.045, EL[e.el][2]);
+        burst(e.x, e.y, e.small ? 14 : 40, e.small ? 9 : 13, EL[e.skin || e.el].slice(1), 2);
+        wave(e.x, e.y, e.small ? 1.1 : 2.2, e.small ? 0.08 : 0.045, EL[e.skin || e.el][2]);
         jolt(e.small ? 0.14 : 0.4, e, e.small ? 0.12 : 0.4);
       }
       if (e.type === "burst") {
-        blasts.push({ x: e.x, y: e.y, r: e.r, el: e.el, life: 1 });
-        burst(e.x, e.y, 46, 15, EL[e.el].slice(1), 3);
-        wave(e.x, e.y, e.r + 0.5, 0.05, EL[e.el][2]); jolt(0.3);
+        blasts.push({ x: e.x, y: e.y, r: e.r, el: e.skin || e.el, life: 1 });
+        burst(e.x, e.y, 46, 15, EL[e.skin || e.el].slice(1), 3);
+        wave(e.x, e.y, e.r + 0.5, 0.05, EL[e.skin || e.el][2]); jolt(0.3);
       }
-      if (e.type === "split") { burst(e.x, e.y, 18, 9, EL[e.el].slice(1), 2); wave(e.x, e.y, 1.2, 0.08, EL[e.el][2]); }
+      if (e.type === "split") { burst(e.x, e.y, 18, 9, EL[e.skin || e.el].slice(1), 2); wave(e.x, e.y, 1.2, 0.08, EL[e.skin || e.el][2]); }
+      if (e.type === "arc") { const n = Math.ceil(Math.hypot(e.tx - e.x, e.ty - e.y) * 6); for (let j = 0; j <= n; j++) bits.push({ x: e.x + ((e.tx - e.x) * j) / n + (Math.random() - 0.5) * 0.4, y: e.y + ((e.ty - e.y) * j) / n + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0, life: 1, fade: 0.07, col: EL[14][1 + (j % 3)], size: 2 }); burst(e.tx, e.ty, 10, 7, EL[14].slice(1), 2); }
       if (e.type === "crack") { burst(e.x, e.y, 22, 9, ["#8f5a2f", "#bd8246", "#e6bf7c"], 2); jolt(0.15); }
       if (e.type === "clank") burst(e.x, e.y, 8, 7, ["#e6bf7c", "#bd8246"], 1);
       if (e.type === "react") burst(e.x, e.y, 10, 5, { 2: ["#ffd257"], 5: ["#fff7b0"], 6: ["#ffffff"], 7: ["#b8ee6a"] }[e.el], 2);
@@ -252,6 +253,9 @@
     }
   }
 
+  // Frozen for a while: a rim of ice at the feet. Echoes to come glow where they will start.
+  function chilled(p, x, y) { put(Art.ring(Math.round(0.75 * PPU), EL[11][p.chill % 20 < 10 ? 1 : 2]), x, y + 0.1); if (!calm && p.chill % 6 === 0) bits.push({ x: x + Math.random() - 0.5, y: y + Math.random() - 0.5, vx: 0, vy: -1, life: 1, fade: 0.04, col: EL[11][2], size: 2 }); }
+  function echoes(s) { for (const w of s.later || []) if (!w.totem) put(Art.ring(Math.round((0.5 + w.t * 0.02) * PPU), EL[w.spell.extra.skin][1]), w.o.x, w.o.y); }
   function under(s, i, x, y, gone) { // rune circle, clone and the warning where a spell will appear
     const p = s.players[i];
     if (p.clone) {
@@ -282,12 +286,14 @@
 
   function spells(s, a) {
     for (const q of s.spells) {
-      const x = q.x + q.sx * a, y = q.y + q.sy * a, C = EL[q.el], star = q.shape === 3;
-      const ang = star ? s.frame * 0.3 + q.id : Math.atan2(q.hy, q.hx), kind = star ? 6 : q.shape, b = Art.bolt(kind, q.el, ang, (s.frame >> 2) % 3), key = `bo${kind}|${q.el}|${(((ang % TAU) + TAU) % TAU).toFixed(1)}|0`;
-      g.globalAlpha = 0.3; put(Art.flat(Art.bolt(kind, q.el, Math.round((((ang % TAU) + TAU) % TAU) * 10) / 10, 0), key, "#26304a"), x, y + 0.35);
+      if (q.hold > 0) continue; // still to come
+      const el = q.skin || q.el, x = q.x + q.sx * a, y = q.y + q.sy * a, C = EL[el], star = q.shape === 3 || q.shape === 12 || q.shape === 14;
+      const ang = star ? s.frame * (q.rest ? 0.02 : q.shape === 14 ? 0.16 : 0.3) + q.id : Math.atan2(q.hy, q.hx), kind = q.shape === 3 ? 6 : q.shape, b = Art.bolt(kind, el, ang, (s.frame >> 2) % 3), key = `bo${kind}|${el}|${(((ang % TAU) + TAU) % TAU).toFixed(1)}|0`;
+      g.globalAlpha = 0.3; put(Art.flat(Art.bolt(kind, el, Math.round((((ang % TAU) + TAU) % TAU) * 10) / 10, 0), key, "#26304a"), x, y + 0.35);
       g.globalAlpha = 1; put(b, x, y - 0.1);
+      if (q.rest) { if (!calm && s.frame % 40 < 20) put(Art.ring(Math.round((0.7 + (s.frame % 40) * 0.05) * PPU), C[2]), x, y); continue; }
       if (q.shape === 1 && !calm) put(Art.ring(Math.round((0.95 + 0.08 * Math.sin(s.frame * 0.4)) * PPU), C[2]), x, y - 0.1);
-      if (s.freeze <= 0) for (let j = 0; j < (q.shape === 3 || q.shape === 5 ? 1 : 2); j++) {
+      if (s.freeze <= 0) for (let j = 0; j < (q.shape === 3 || q.shape === 5 || q.shape === 13 ? 1 : 2); j++) {
         const w = q.shape === 4 ? (Math.random() - 0.5) * 3.6 : (Math.random() - 0.5);
         bits.push({ x: x - q.hy * w, y: y + q.hx * w, vx: -q.hx * 3 + (Math.random() - 0.5) * 3, vy: -q.hy * 3 + (Math.random() - 0.5) * 3, life: 1, fade: 0.06, col: C[1 + (j + s.frame) % 3], size: 2 });
       }
@@ -469,6 +475,9 @@
     ghosts = ghosts.filter((q) => q.life > 0);
 
     // Knights and barriers stand up, so whatever is lower on the screen is in front.
+    echoes(s);
+    s.players.forEach((p, i) => { if (p.chill > 0 && !p.off && !gone[i]) chilled(p, pos[i].x, pos[i].y); });
+    for (const w of s.later || []) if (w.totem) standing.push({ y: w.y, show: () => put(Art.totem(w.spell.extra.skin, w.t < 14 ? 1 : 0), w.x, w.y - 0.3) });
     for (const m of s.marks) if (m.el === 7) standing.push({ y: m.y + 0.2, show: () => put(Art.logs(m.id % 3), m.x, m.y + 0.2, m.t < 30 && m.t % 4 < 2 ? 1 : 0) });
     const stand = (spr, x, y, alpha) => { if (alpha !== 1) g.globalAlpha = Math.max(0, alpha); put(spr, x, y); g.globalAlpha = 1; };
     if (world) Spell.WorldArt.standing(world, standing, stand, [Math.floor(left / PPU), Math.floor(top / PPU), Math.ceil((left + vw) / PPU), Math.ceil((top + vh) / PPU)], s.frame, calm);

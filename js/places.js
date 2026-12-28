@@ -117,7 +117,7 @@
     spread(L, "cart", [[154, 198]]); spread(L, "logs", [[145, 199], [146, 202]]); spread(L, "lamp", [[153, 197]]); spread(L, "crate", [[146, 198]]);
     L.pack("skeleton", [[146, 201], [155, 202]], 3); L.places.push(["The old mine", 141, 190, 160, 206]);
     // a shrine, a lone stone, and the dead on the road
-    L.big("statue", 152, 138, 1, 1); around(6, 4, 3, (x, y) => L.set(152 + x, 138 + y, RUIN)); L.set(152, 141, 0); L.thing("chest", 150, 137, { id: "shrine", loot: { runes: [], gear: [null], level: 3 } });
+    L.big("statue", 152, 138, 1, 1); around(6, 4, 3, (x, y) => L.set(152 + x, 138 + y, RUIN)); L.set(152, 141, 0); L.thing("chest", 150, 137, { id: "shrine", loot: { runes: [[1, 11]], gear: [null], level: 3 } });
     L.pack("skeleton", [[156, 140]], 2); L.pack("skeleton", [[199, 124], [215, 134], [212, 222], [240, 134], [186, 141]], 1); L.pack("skeleton", [[224, 205], [225, 206]], 3);
     spread(L, "menhir", [[210, 128], [180, 138], [247, 190]]); spread(L, "reeds", [[226, 193], [229, 209], [252, 198], [243, 208], [224, 199]]); spread(L, "logs", [[201, 118], [196, 130]]); spread(L, "bench", [[194, 187]]);
     for (const [x, y, t] of [[193, 143, "North: Hushwood. Level 13 and up. Do not leave the path."], [163, 163, "West: Greywind Pass and the Pale Moor, level 6 and up. South-west: the Red Canyon, level 9 and up."], [225, 163, "East: Eastwatch and Trollmire. Level 19 and up."], [193, 188, "South: farms, then the Sunstair and the Sunken Sands. Level 28 and up."]]) L.thing("sign", x, y, { text: [t] });

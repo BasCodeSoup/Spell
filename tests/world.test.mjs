@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "../js/sim.js";
+import "../js/runes.js";
 import "../js/items.js";
 import "../js/world.js";
 import "../js/places.js";
@@ -36,8 +37,9 @@ test("the province holds every zone, its ruler, a waystone, and all runes", () =
     assert.ok(L.things.some((q) => q.id === "boss-" + Z.id), Z.id);
   }
   assert.equal(new Set(L.things.filter((t) => t.id).map((t) => t.type + t.id)).size, L.things.filter((t) => t.id).length);
-  const all = new Set([...W.FOUND, ...L.things.flatMap((t) => (t.loot ? t.loot.runes : []))].map(String));
-  assert.equal(all.size, 12);
+  const all = new Set([...W.newHero().runes.flat().filter(Boolean).map((r) => r.rune), ...["cave", "world"].flatMap((m) => W.mapOf(m).things).flatMap((t) => (t.loot ? t.loot.runes : []))].map(String));
+  assert.equal(all.size, S.ALL_RUNES.length);
+  assert.equal(S.ALL_RUNES.length, 32);
 });
 
 // Steps from your door to every tile; `shut` closes tiles.
@@ -72,7 +74,7 @@ test("a creature set at another level changes with it", () => {
 test("older saves start in front of the house, and nobody is left inside a rock", () => {
   for (const v of [1, 2]) {
     const H = W.readSave(JSON.parse(JSON.stringify(Object.assign(W.newHero(), { v, map: "world", x: 40, y: 34, seen: "111", opened: { camp: 1 } }))));
-    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [3, ...W.DOOR, "", 1]);
+    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [4, ...W.DOOR, "", 1]);
   }
   const a = start(); W.enter(a, "world", 190, 96.5); const L = a.map;
   for (const [x, y] of [[10, 300], [180, 100], [222, 150], [1, 1], [399, 319]]) { W.enter(a, "world", x, y); const p = a.s.players[0]; assert.equal(L.solid[Math.floor(p.y) * L.w + Math.floor(p.x)], 0); }
@@ -81,8 +83,8 @@ test("older saves start in front of the house, and nobody is left inside a rock"
 test("dragging swaps, refuses what does not fit and never leaves you without a weapon", () => {
   const a = start(), H = a.H, r = seeded(5);
   H.bag[4] = W.makeGear("ring", 10, 2, r); H.bag[5] = W.makeGear("ring", 10, 2, r); H.bag[6] = W.makeGear("helm", 10, 2, r);
-  assert.equal(W.drag(a, "bag 6", "gear feet"), false); assert.ok(W.drag(a, "bag 4", "gear ring2")); assert.ok(W.equip(a, 5));
-  assert.ok(H.gear.ring && H.gear.ring2); assert.equal(W.drag(a, "gear weapon", "bag 9"), false); assert.equal(W.drag(a, "rune 0 0", "bag 9"), false);
+  assert.equal(W.drag(a, "bag 6", "gear feet"), false); assert.ok(W.drag(a, "bag 4", "gear ring2")); assert.ok(W.equip(a, "bag 5"));
+  assert.ok(H.gear.ring && H.gear.ring2); assert.equal(W.drag(a, "gear weapon", "bag 9"), false); assert.equal(W.drag(a, "rune 0 0", "pouch 9"), false);
   assert.equal(W.drag(a, "gear ring", "bag 6"), false); assert.equal(H.bag[6].base, "helm");
 });
 
@@ -129,6 +131,48 @@ test("only runes you own can be cast", () => {
   assert.ok(press({ cast: true, ay: -1 }, 40).some((e) => e.type === "release"));
 });
 
+test("any rune of a row goes in any slot, and runes have a place of their own", () => {
+  const a = start(), H = a.H, p = a.s.players[0];
+  H.pouch[4] = W.makeRune(1, 14, 1); H.pouch[5] = W.makeRune(3, 11); H.bag[0] = W.makeGear("axe", 5, 1, seeded(3));
+  assert.equal(W.drag(a, "pouch 4", "rune 0 2"), false); assert.equal(W.drag(a, "pouch 4", "bag 3"), false); assert.equal(W.drag(a, "bag 0", "pouch 9"), false);
+  assert.ok(W.drag(a, "pouch 4", "rune 1 3")); assert.equal(p.slots[1][3].id, 14);
+  assert.ok(W.drag(a, "rune 1 0", "rune 1 3")); assert.equal(p.slots[1][0].id, 14); assert.equal(p.slots[1][3].id, 1); // two slots change places
+  assert.ok(W.stow(a, "rune 1 3", "pouch")); assert.equal(W.stow(a, "rune 1 0", "pouch"), false); // the last one of a row stays
+  assert.ok(W.drag(a, "pouch 5", "rune 3 0"));
+  const press = (o, n) => { const ev = []; for (let i = 0; i < n; i++) { W.step(a, { ...S.NO_INPUT, ...(i ? {} : o) }); ev.push(...a.s.events); } return ev; };
+  for (const r of [1, 1, 1, 1]) press({ rune: r }, 90);
+  assert.deepEqual(p.runes, [1, 14, 1, 11]);
+  assert.ok(press({ cast: true, ay: -1 }, 40).some((e) => e.type === "release" && e.skin === 11 && e.el === 1));
+});
+
+test("runes in the bag and chest of an older save move to the pouch", () => {
+  const H = W.newHero(), row = [null, null, null, null];
+  const old = { ...H, v: 3, runes: [[W.makeRune(0, 1), ...row.slice(1)], [W.makeRune(1, 1), null, W.makeRune(1, 3), null], [W.makeRune(2, 1), ...row.slice(1)], [null, W.makeRune(3, 2), null, null]] };
+  delete old.pouch; old.bag[3] = W.makeRune(3, 4, 2, "swift"); old.store[9] = W.makeRune(0, 2); old.bag[1] = W.makeGear("axe", 5, 1, seeded(3));
+  const now = W.readSave(JSON.parse(JSON.stringify(old)));
+  assert.equal(now.v, 4); assert.deepEqual(now.pouch.filter(Boolean).map((r) => r.rune), [[3, 4], [0, 2]]);
+  assert.equal(now.bag.filter(Boolean).length, 1); assert.equal(now.runes[1][2].rune[1], 3);
+});
+
+test("every combination of runes flies, ends and leaves the fight whole", () => {
+  const a = start(); W.enter(a, "world", 172, 168);
+  const s = a.s, p = s.players[0], part = (id) => ({ id, power: 1, time: 1, last: 1, wide: 1, fast: 1, crush: 1, sip: 0.05, again: 0.5 });
+  const foe = s.players[1], row = (k) => Object.keys(S.BOOK[k]).map(Number);
+  let hits = 0;
+  for (const o of row(0)) for (const shape of row(1)) for (const path of row(2)) {
+    const el = row(3)[(o + shape * 3 + path) % 8], runes = [o, shape, path, el];
+    Object.assign(foe, { off: false, x: p.x + 4, y: p.y, hp: 1e6, state: "free" });
+    p.hp = p.kit.hp; p.runes = runes; p.parts = runes.map(part); p.clone = { x: p.x, y: p.y };
+    S.step(s, [{ ...S.NO_INPUT, ax: 1, cast: true }]);
+    let n = 0;
+    do { S.step(s, [S.NO_INPUT]); hits += s.events.filter((e) => e.type === "spellHit").length; n++; } while ((n < 60 || s.spells.length || (s.later && s.later.length)) && n < 2400);
+    assert.ok(n < 2400, `${runes} never ends`);
+    assert.ok([p.x, p.y, p.hp, foe.x, foe.y, foe.hp].every(Number.isFinite), String(runes));
+    s.marks.length = 0;
+  }
+  assert.ok(hits > 500, String(hits));
+});
+
 test("doors lead somewhere and back, and do not bounce", () => {
   const a = start();
   const walk = (my, n) => { for (let i = 0; i < n && !a.s.events.some((e) => e.type === "travel"); i++) W.step(a, { ...S.NO_INPUT, my }); };
@@ -152,9 +196,9 @@ test("levels, gear, runes and storage keep everything", () => {
   W.gain(a, W.need(1) + W.need(2) + 5);
   assert.deepEqual([H.level, H.xp, H.points], [3, 5, 6]);
   const hp = a.s.players[0].kit.hp; W.spend(a, "vit"); assert.ok(a.s.players[0].kit.hp > hp); assert.equal(H.points, 5);
-  H.bag[0] = W.makeGear("axe", 5, 1, seeded(3)); H.bag[1] = W.makeRune(3, 2, 2, "fierce");
-  W.equip(a, 0); assert.equal(H.gear.weapon.base, "axe"); assert.equal(H.bag[0].base, "sword");
-  W.equip(a, 1); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.bag.filter(Boolean).length, 2);
+  H.bag[0] = W.makeGear("axe", 5, 1, seeded(3)); H.pouch[1] = W.makeRune(3, 2, 2, "fierce");
+  W.equip(a, "bag 0"); assert.equal(H.gear.weapon.base, "axe"); assert.equal(H.bag[0].base, "sword");
+  W.equip(a, "pouch 1"); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.pouch.filter(Boolean).length, 1);
   assert.ok(W.stow(a, "bag 0", "store")); assert.equal(H.store[0].base, "sword"); assert.ok(W.drag(a, "store 0", "bag 7")); assert.equal(H.bag[7].base, "sword");
   const again = W.readSave(JSON.parse(JSON.stringify(W.store(a))));
   assert.deepEqual(again, H);
