@@ -138,6 +138,8 @@
     for (const e of s.events) {
       const p = s.players[e.who];
       if (e.type === "slain") { burst(e.x, e.y, 34, 9, (KNIGHTS[Art.LOOKS[Spell.World.MONSTERS[e.monster].look]].skin || (e.monster === "orc" || e.monster === "brute" ? ["#4a7f35", "#9ccb62", "#2f5a2c"] : ["#e6dcc0", "#fffbea", "#8d8068"])).slice(0, 3), 3); wave(e.x, e.y, 1.6, 0.05); words.push({ x: e.x, y: e.y - 0.6, text: `+${e.xp} xp`, life: 1.4, small: true, col: "#ffd257" }); }
+      if (e.type === "evade") words.push({ x: e.x, y: e.y, text: "Evaded", life: 1, small: true, col: "#c4e6ff" });
+      if (e.type === "crit") words.push({ x: e.x, y: e.y - 0.5, text: "Critical", life: 1, small: true, col: "#ffd257" });
       if (e.type === "wake") say(p.x, p.y, "!");
       if (e.type === "level") { const h = s.players[0]; wave(h.x, h.y, 3, 0.03, "#ffd257"); burst(h.x, h.y, 50, 9, STEEL, 2); say(h.x, h.y, `Level ${e.level}`); }
       if (e.type === "chest") burst(e.x, e.y, 30, 7, STEEL, 2);
@@ -524,6 +526,8 @@
       const T = Spell.World.MONSTERS[world.mobs[foe].type], q = toScreen(pos[foe].x, pos[foe].y), x = Math.round(q.x), y = Math.round(q.y - U * (0.55 + 1.5 * tall(foe))), risky = T.level > world.H.level + 3, label = `${T.name}, level ${T.level}`;
       screen.font = `400 ${Math.max(15, Math.round(U * 0.42))}px "Jersey 20", monospace`; screen.lineWidth = 5; screen.strokeStyle = "#2b2233"; screen.fillStyle = risky ? "#ff9a7a" : T.boss ? "#ffd257" : "#fff6dc";
       screen.strokeText(label, x, y); screen.fillText(label, x, y);
+      const weak = T.res ? Math.min(...T.res) : 0; // what to bring against it
+      if (weak < -0.1) { const e = T.res.indexOf(weak), t = `weak to ${Spell.RUNES[3].options[e - 1].toLowerCase()}`; screen.font = `400 ${Math.max(14, Math.round(U * 0.34))}px "Jersey 20", monospace`; screen.fillStyle = ["", "#a9e0ff", "#ffb37a", "#b8ee6a", "#fff27a"][e]; screen.strokeText(t, x, y + Math.round(U * 0.36)); screen.fillText(t, x, y + Math.round(U * 0.36)); }
     }
     for (const w of words) {
       screen.font = `400 ${w.small ? Math.max(17, Math.round(U * 0.5)) : Math.max(20, Math.round(U * 0.6))}px "Jersey 20", monospace`;

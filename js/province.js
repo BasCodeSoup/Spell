@@ -39,18 +39,28 @@
   add("demon", "Demon", 36, "demon", 1.2, 1.05, { move: 0.72, swing: 1.5, force: 1.4 }, HARD, { pause: 65, magic: 0.8, spell: [[2, 1, 1, 2]], every: 420, sight: 9 });
   add("dragon", "The Ash Dragon", 40, "dragon", 3.8, 1.25, { move: 0.7, swing: 1.55, force: 1.8, frail: 0.15 }, { heavyStab: 3, spin: 3, heavySwing: 3 }, { boss: true, pause: 55, magic: 1.1, spell: [[1, 4, 1, 2], [1, 1, 1, 2], [1, 3, 3, 2], [2, 1, 1, 2]], every: 200, sight: 13 });
 
+  // What hurts them less (a share) and more (below nothing): water, fire, grass, electric.
+  const RES = {
+    skeleton: [0.2, -0.2, 0.3, 0], guard: [0.2, -0.2, 0.3, 0], knight: [0.2, 0.2, 0.2, -0.3], ghoul: [0, -0.4, 0.2, 0], lich: [0, -0.3, 0.2, 0.4],
+    orcguard: [0, 0, 0, -0.3], shaman: [-0.3, 0.4, 0, 0], warlord: [0, 0.2, 0, -0.3],
+    spider: [0, -0.5, 0.4, 0], spitter: [0, -0.5, 0.4, 0], queen: [0, -0.4, 0.5, 0], troll: [0.4, -0.5, 0.2, 0], hag: [0.4, -0.3, 0.2, 0], trollking: [0.4, -0.4, 0.2, 0],
+    elf: [0, 0, 0.4, 0], archer: [0, -0.3, 0.4, 0], elflord: [-0.2, 0, 0.4, 0.3], minotaur: [-0.4, 0.3, 0, 0], priest: [-0.4, 0.4, 0, 0], asterion: [-0.3, 0.3, 0, 0.2],
+    imp: [-0.5, 0.6, 0, 0], demon: [-0.4, 0.6, 0, 0], dragon: [-0.3, 0.7, 0.2, 0],
+  };
+  for (const id in RES) MONSTERS[id].res = [0].concat(RES[id]);
+
   // ---- zones ----
   // at: about where the middle lies; wood: how much grows there; wild: who roams alone;
   // camp: who lives in its camps; sites: how many; build: what a camp looks like; rune: held by the boss.
   const ZONES = [
     { id: "heart", name: "The Wilds", at: [198, 160], ground: GRASS, wood: 0.47, wild: ["skeleton"], level: null },
-    { id: "moor", name: "The Pale Moor", at: [78, 128], ground: MOOR, wood: 0.34, wild: ["ghoul", "skeleton"], camp: ["ghoul", "ghoul", "guard", "ghoul"], boss: "lich", sites: 5, build: "graves", site: "Barrow", level: [6, 12], rune: [0, 3], gear: "robe" },
-    { id: "fields", name: "The Red Fields", at: [84, 240], ground: GRASS, wood: 0.27, wild: ["orc"], camp: ["orcguard", "orc", "orcguard", "shaman", "orc"], boss: "warlord", sites: 5, build: "stronghold", site: "Orc stronghold", level: [9, 15], rune: [1, 4], gear: "axe" },
-    { id: "spider", name: "Hushwood", at: [208, 56], ground: NEEDLES, wood: 0.53, wild: ["spider"], camp: ["spider", "spider", "spitter", "spider"], boss: "queen", sites: 5, build: "nest", site: "Spider nest", level: [13, 18], rune: [2, 3], gear: "dagger" },
-    { id: "swamp", name: "Trollmire", at: [322, 205], ground: MUD, wood: 0.4, wild: ["troll"], camp: ["troll", "hag", "troll"], boss: "trollking", sites: 5, build: "trolls", site: "Troll camp", level: [19, 24], rune: [3, 3], gear: "greaves" },
-    { id: "elf", name: "Goldenwood", at: [326, 78], ground: MEADOW, wood: 0.48, wild: ["elf"], camp: ["elf", "archer", "elf", "archer"], boss: "elflord", sites: 5, build: "outpost", site: "Elven outpost", level: [24, 28], rune: [2, 4], gear: "hood" },
-    { id: "desert", name: "The Sunken Sands", at: [232, 272], ground: SAND, wood: 0.24, wild: ["minotaur"], camp: ["minotaur", "priest", "minotaur", "minotaur"], boss: "asterion", sites: 4, build: "temple", site: "Minotaur temple", level: [28, 33], rune: [0, 4], gear: "mail" },
-    { id: "ash", name: "The Ashlands", at: [62, 40], ground: ASH, wood: 0.3, wild: ["imp"], camp: ["demon", "imp", "imp", "demon"], boss: "dragon", sites: 4, build: "pit", site: "Demon pit", level: [33, 40], rune: null, gear: "ring" },
+    { id: "moor", name: "The Pale Moor", at: [78, 128], ground: MOOR, wood: 0.34, wild: ["ghoul", "skeleton"], camp: ["ghoul", "ghoul", "guard", "ghoul"], boss: "lich", sites: 5, build: "graves", site: "Barrow", level: [6, 12], rune: [0, 3] },
+    { id: "fields", name: "The Red Fields", at: [84, 240], ground: GRASS, wood: 0.27, wild: ["orc"], camp: ["orcguard", "orc", "orcguard", "shaman", "orc"], boss: "warlord", sites: 5, build: "stronghold", site: "Orc stronghold", level: [9, 15], rune: [1, 4] },
+    { id: "spider", name: "Hushwood", at: [208, 56], ground: NEEDLES, wood: 0.53, wild: ["spider"], camp: ["spider", "spider", "spitter", "spider"], boss: "queen", sites: 5, build: "nest", site: "Spider nest", level: [13, 18], rune: [2, 3] },
+    { id: "swamp", name: "Trollmire", at: [322, 205], ground: MUD, wood: 0.4, wild: ["troll"], camp: ["troll", "hag", "troll"], boss: "trollking", sites: 5, build: "trolls", site: "Troll camp", level: [19, 24], rune: [3, 3] },
+    { id: "elf", name: "Goldenwood", at: [326, 78], ground: MEADOW, wood: 0.48, wild: ["elf"], camp: ["elf", "archer", "elf", "archer"], boss: "elflord", sites: 5, build: "outpost", site: "Elven outpost", level: [24, 28], rune: [2, 4] },
+    { id: "desert", name: "The Sunken Sands", at: [232, 272], ground: SAND, wood: 0.24, wild: ["minotaur"], camp: ["minotaur", "priest", "minotaur", "minotaur"], boss: "asterion", sites: 4, build: "temple", site: "Minotaur temple", level: [28, 33], rune: [0, 4] },
+    { id: "ash", name: "The Ashlands", at: [62, 40], ground: ASH, wood: 0.3, wild: ["imp"], camp: ["demon", "imp", "imp", "demon"], boss: "dragon", sites: 4, build: "pit", site: "Demon pit", level: [33, 40], rune: null },
   ];
 
   const river = (y) => 133 + 9 * Math.sin(y / 31) + (noise(y / 9, 7) - 0.5) * 6;
@@ -162,7 +172,7 @@
       let box = null;
       for (let r = 0; r < 6 && !box; r++) for (let j = -r; j <= r && !box; j++) for (let i = -r; i <= r && !box; i++) if (free(far[0] + i, far[1] + j)) box = [far[0] + i, far[1] + j];
       box = box || spot(3, 7); spots.push(box);
-      L.thing("chest", box[0], box[1], { id: q.boss ? "boss-" + Z.id : id, loot: { runes: q.boss && Z.rune ? [Z.rune] : [], gear: [q.boss ? Z.gear : null], level: q.boss ? Z.level[1] : Z.level[0] + q.n, q: q.boss ? 3 : 1 } });
+      L.thing("chest", box[0], box[1], { id: q.boss ? "boss-" + Z.id : id, loot: { runes: q.boss && Z.rune ? [Z.rune] : [], gear: [q.boss ? Z.id : null], level: q.boss ? Z.level[1] : Z.level[0] + q.n, q: q.boss ? 3 : 1 } });
       if (q.boss) L.pack(Z.boss, [spot(1, 5)]);
       for (const c of crew) L.pack(c, [spot(2, 7)]);
       L.ox = L.oy = 0;

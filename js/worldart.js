@@ -239,6 +239,10 @@
       ({
         sword() { p.line(-6, 6, 7, -7, S[2], 3); p.line(-5, 5, 7, -7, S[3], 1); p.line(-6, 1, -1, 6, t, 2); p.line(-9, 9, -6, 6, H[1], 2); },
         dagger() { p.line(-4, 4, 3, -1, S[2], 3); p.line(3, -1, 5, -8, S[3], 3); p.line(-6, 2, -2, 6, t, 2); p.line(-8, 8, -5, 5, H[1], 2); },
+        mace() { p.line(-7, 8, 2, -1, H[2], 2); p.disc(4, -4, 4.6, lit(S)); for (const [x, y] of [[4, -10], [10, -4], [0, -8], [8, 0]]) p.disc(x, y, 1.2, t); },
+        pole() { p.line(-9, 9, 9, -9, H[2], 3); p.line(-9, 9, -6, 6, t, 3); p.line(6, -6, 9, -9, t, 3); },
+        gloves() { mitt(p, C, t); }, gauntlets() { mitt(p, S, t); },
+        amulet() { p.each((x, y) => { const d = Math.hypot(x, y + 3); return d < 7.6 && d > 5.8 ? "#e8b84a" : null; }); p.disc(0, 6, 3.6, t); p.disc(-1, 5, 1.2, "#ffffff"); },
         axe() { p.line(-7, 8, 5, -7, H[2], 2); p.ellipse(6, -1, 4, 5, lit(S)); p.ellipse(-1, -7, 5, 4, lit(S)); p.disc(3, -4, 1.6, t); },
         staff() { p.line(-7, 9, 4, -5, H[2], 2); p.disc(5, -7, 3.4, t); p.disc(4, -8, 1.2, "#ffffff"); },
         helm() { p.each((x, y) => (Math.hypot(x, y) < 8 && y < 5 ? (y > -1 && Math.abs(x) < 5 && Math.abs(x) > 1 ? INK : y > -4 && y < -1 ? t : S[x < -2 ? 3 : x < 3 ? 2 : 1]) : null)); },
@@ -251,6 +255,7 @@
     });
   }
   function shirt(p, c, t, long) { p.each((x, y) => { const b = Math.abs(x) < 5 + (long ? (y + 7) * 0.2 : 0) && y > -8 && y < (long ? 9 : 7), arm = Math.abs(x) < 9 && y > -8 && y < -1; return (b || arm) && !(Math.abs(x) < 2.5 && y < -5) ? (y === 2 || (Math.abs(x) < 3.5 && y < -4) ? t : c(x, y)) : null; }); }
+  function mitt(p, C, t) { p.each((x, y) => (Math.abs(x) < 5.5 && y > -3 && y < 9 ? C[x < -2 ? 3 : x > 2 ? 1 : 2] : null)); for (const [x, h] of [[-5, 5], [-2, 7], [1, 7], [4, 5]]) p.rect(x, -3 - h, 2, h, C[2]); p.rect(-9, -1, 4, 3, C[3]); p.rect(-9, -4, 2, 4, C[2]); p.rect(-6, 5, 12, 2, t); }
   function boot(p, C, t) { for (const s of [-5, 3]) { p.rect(s - 1, -7, 5, 12, C[2]); p.rect(s - 1, -7, 2, 12, C[3]); p.rect(s - 1, 4, 7, 4, C[1]); p.rect(s - 1, -7, 5, 2, t); } }
 
   // Collects what stands in view; every entry is drawn from the back to the front.

@@ -124,6 +124,8 @@
     if (!moved[key]) moved[key] = Object.assign({}, m, { su: m.shape === "counter" ? m.su + k.parry : Math.round(m.su * k.swing), rec: Math.round(m.rec * k.swing) });
     return moved[key];
   }
+  // Gear in the adventure adds p.perks (see js/items.js); fighters of a duel never have them.
+  const school = (p, el) => (p.perks ? 1 + p.perks.sp[el] : 1);
   const rage = (p) => 1 + p.kit.rage * (1 - Math.max(0, p.hp) / p.kit.hp);
   // In the adventure p.slots holds the runes you own: slots[which rune][option] = { power, time, last } or nothing.
   const slotOf = (p, k, v) => (p.slots ? p.slots[k][v - 1] : null);
@@ -345,6 +347,7 @@
       }
       if (p.t >= m.su + m.ac + recovery(s, m)) setState(p, "free");
     } else if (p.state === "dash") {
+      if (p.perks && p.t % 3 === 1) for (let e = 2; e < 5; e++) if (p.perks.trail[e]) lay(s, p, i, e, p.x, p.y, 0.6 * (1 + p.perks.wide), p.perks.trail[e]);
       if (wantAttack && !p.lagDash && p.t >= 3) {
         aim(p, inp, 1);
         return startAttack(s, p, i, inp, p.buf === "heavy", true);
@@ -428,7 +431,7 @@
   function travel(s, p, i, inp) {
     let tx = 0, ty = 0, grip = 0.38;
     if (p.state === "free" || p.state === "rune" || p.state === "cast" || p.state === "drink") {
-      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW : 1);
+      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW + (p.perks ? (1 - VINE_SLOW) * p.perks.vines : 0) : 1);
       tx = inp.mx * v;
       ty = inp.my * v;
     } else if (p.state === "attack") {
@@ -646,7 +649,7 @@
   const stay = (q) => (q.shape === 5 ? BALANCE[2][q.split - 1] : BALANCE[q.shape][q.path - 1])[1];
   const strength = (q) => (q.shape === 5 ? power(2, q.split) : power(q.shape, q.path));
   // The most a whole spell can do to one fighter; the shards of a star add up to it.
-  const spellDamage = (s, runes, p) => (p ? p.kit.spell : 1) * ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell * (p ? slotted(p, runes, "power") : 1);
+  const spellDamage = (s, runes, p) => (p ? p.kit.spell : 1) * ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell * (p ? slotted(p, runes, "power") * school(p, runes[3]) : 1);
 
   function release(s, p, i) {
     const o = spellStart(s, i), [origin, shape, path, el] = p.runes, cast = s.nextId++;
@@ -701,7 +704,10 @@
 
   function leaveMark(s, q, x, y, r) {
     if ((!s.world && x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2)) || inSolid(s, x, y, 0.1) || overPit(s, x, y)) return;
-    s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * stay(q) * q.last) });
+    const o = s.players[q.who], X = o.perks;
+    if (X) r *= 1 + X.wide;
+    s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * stay(q) * q.last * (X ? 1 + X.last : 1)) });
+    if (s.world) s.marks[s.marks.length - 1].hot = o.kit.spell * (1 + (X ? X.burn : 0)); // stronger casters leave hotter fires
     if (s.marks.length > 320) s.marks.shift();
   }
 
@@ -801,7 +807,7 @@
 
   function inMark(s, p, els) {
     for (const m of s.marks) {
-      if (!els.includes(m.el)) continue;
+      if (!els.includes(m.el) || (m.mine !== undefined && s.players[m.mine] === p)) continue;
       const dx = p.x - m.x, dy = p.y - m.y, r = m.r + 0.2;
       if (dx * dx + dy * dy < r * r) return true;
     }
@@ -812,6 +818,8 @@
   // A spell reaches a fighter. Returns true when it was parried.
   function strike(s, q, p, nx, ny, to) {
     if (p.shrug === q.cast) return true;
+    if (p.dodged === q.cast) return false;
+    if (p.struck !== q.cast && evades(s, p, to)) { p.dodged = q.cast; return false; }
     if (guards(s, p)) { // a counter blocks a spell too, but there is nobody near to answer
       p.shrug = q.cast; // all of it, also the shards still on their way
       setState(p, "free");
@@ -826,7 +834,7 @@
     p.taken += share;
     const l = Math.sqrt(nx * nx + ny * ny);
     if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
-    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell * s.players[q.who].kit.spell * q.pow, E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun); // being carried is long enough by itself
+    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell * s.players[q.who].kit.spell * q.pow * school(s.players[q.who], q.el), E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun, q.el, s.players[q.who]); // being carried is long enough by itself
     const kb = E.kb * (small ? 0.4 : q.shape === 4 ? 0.2 : 1);
     p.kx = nx * kb; p.ky = ny * kb;
     s.freeze = Math.max(s.freeze, Math.round((small ? 3 : 9) * s.cfg.hitstop));
@@ -905,22 +913,57 @@
   // The safe part of a dash also skips over the floor.
   const standsIn = (s, p, ...els) => !passes(p) && inMark(s, p, els);
 
+  // The hottest fire you stand in, less what you resist.
+  function heat(s, p, i) {
+    let h = 0;
+    for (const m of s.marks) if (m.el === FIRE && m.mine !== i && (p.x - m.x) * (p.x - m.x) + (p.y - m.y) * (p.y - m.y) < (m.r + 0.2) * (m.r + 0.2)) h = Math.max(h, m.hot || 1);
+    return h * (p.perks ? 1 - p.perks.res[FIRE] : 1);
+  }
+
   // Marks on the floor do not care whose spell left them.
   function floor(s, p, i) {
     p.shockCd--;
     if (p.state === "stun" && p.shockCd < SHOCK_GRACE) p.shockCd = SHOCK_GRACE;
-    if (standsIn(s, p, FIRE)) p.hp = Math.max(s.practice ? 1 : 0, p.hp - (FIRE_DPS * s.cfg.spell) / FPS);
+    if (standsIn(s, p, FIRE)) p.hp = Math.max(s.practice ? 1 : 0, p.hp - (FIRE_DPS * s.cfg.spell * (s.world ? heat(s, p, i) : 1)) / FPS);
     if (p.shockCd <= 0 && p.state !== "stun" && standsIn(s, p, STATIC, LIVE_WATER)) {
       p.shockCd = SHOCK_EVERY;
       setState(p, "stun");
-      p.stun = Math.round(SHOCK_STUN * s.cfg.stun);
+      p.stun = Math.round(SHOCK_STUN * s.cfg.stun * (p.perks ? (1 - p.perks.steady) * (1 - p.perks.res[STATIC]) : 1));
       p.buf = null;
       p.vx = p.vy = 0;
       s.events.push({ type: "shock", who: i, x: p.x, y: p.y });
     }
   }
 
-  function hurt(s, b, dmg, pos, stun) {
+  // A little luck from gear: the hit does nothing at all.
+  function evades(s, p, i) {
+    if (!p.perks || !p.perks.evade || s.rnd() >= p.perks.evade) return false;
+    s.events.push({ type: "evade", who: i, x: p.x, y: p.y });
+    return true;
+  }
+  // What gear changes about damage. el is 0 for a sword; returns what is left of it.
+  function geared(s, a, b, dmg, el) {
+    const X = a && a.perks, Y = b.perks;
+    if (X && X.crit && s.rnd() < X.crit) { dmg *= 1 + X.critdmg; s.events.push({ type: "crit", x: b.x, y: b.y }); }
+    if (Y) {
+      dmg *= 1 - (el ? Y.res[el] : Y.armour);
+      if (Y.block) dmg = Math.max(dmg * 0.3, dmg - Y.block);
+      if (Y.thorns && !el && a) a.hp = Math.max(0, a.hp - Y.thorns);
+    }
+    const back = X ? (el ? X.mend : X.leech) : 0;
+    if (back) a.hp = Math.min(a.kit.hp, a.hp + Math.min(b.hp, dmg) * back);
+    return dmg;
+  }
+  // Marks that gear leaves behind; they don't touch their owner.
+  function lay(s, p, i, el, x, y, r, seconds) {
+    if (inSolid(s, x, y, 0.1)) return;
+    s.marks.push({ id: s.nextId++, src: -s.nextId, el, x, y, r, t: Math.round(seconds * FPS * (1 + p.perks.last)), mine: i, hot: p.kit.spell * (1 + p.perks.burn) });
+    if (s.marks.length > 320) s.marks.shift();
+  }
+
+  function hurt(s, b, dmg, pos, stun, el, a) {
+    if (b.perks || (a && a.perks)) dmg = geared(s, a, b, dmg, el || 0);
+    if (b.perks) stun *= 1 - b.perks.steady;
     b.posture = Math.max(0, b.posture - pos * b.kit.frail);
     b.hp = Math.max(s.practice ? 1 : 0, b.hp - dmg * b.kit.ward);
     b.sinceHit = 0;
@@ -970,15 +1013,18 @@
   }
 
   function hit(s, a, b, ai, bi) {
-    const m = moveOf(a), c = s.cfg;
+    const m = moveOf(a), c = s.cfg, X = a.perks;
+    if (evades(s, b, bi)) return;
     a.landed = a.t;
     const pos = m.pos * c.postureHit * a.kit.force * rage(a), low = 1 - Math.max(0, b.posture - pos * b.kit.frail) / 100;
     const scale = COMBO_STUN[Math.min(b.combo, COMBO_STUN.length - 1)];
     // Only a heavy that starts a combo gets the longer stun, so nobody is juggled on the wall.
     const opener = b.combo === 0;
     b.combo++;
-    const open = s.world && b.posture <= 0 ? 1.5 : 1; // adventure: broken posture lets the sword bite deeper
-    hurt(s, b, m.dmg * c.damage * a.kit.blade * rage(a) * open, pos, m.heavy ? m.stun + (opener ? 20 * low : 0) : m.stun * scale);
+    const open = (s.world && b.posture <= 0 ? 1.5 + (X ? X.open : 0) : 1) * (X && m.heavy ? 1 + X.heavy : 1); // adventure: broken posture lets the sword bite deeper
+    const extra = X ? X.hit.reduce((n, v, e) => n + v * (m.heavy ? 2 : 1) * (1 - (b.perks ? b.perks.res[e] : 0)), 0) : 0; // elements on the blade
+    hurt(s, b, m.dmg * c.damage * a.kit.blade * rage(a) * open + extra, pos, m.heavy ? m.stun + (opener ? 20 * low : 0) : m.stun * scale, 0, a);
+    if (X && m.heavy) for (let e = 1; e < 5; e++) if (X.lay[e] && s.rnd() < X.lay[e]) for (const [ox, oy] of [[0, 0], [0.8, 0.3], [-0.6, 0.6]]) lay(s, a, ai, e, b.x + ox, b.y + oy, 0.8 * (1 + X.wide), e === 4 ? 3 : 5);
 
     let nx = a.fx, ny = a.fy;
     if (m.shape !== "stab") {
@@ -1000,7 +1046,7 @@
   function counter(s, a, b, ai, bi) {
     const m = moveOf(b), c = s.cfg, pos = m.pos * c.postureHit * b.kit.counter * rage(b), low = 1 - Math.max(0, a.posture - pos * a.kit.frail) / 100;
     a.combo++;
-    hurt(s, a, m.dmg * c.damage * b.kit.counter * rage(b), pos, m.stun);
+    hurt(s, a, m.dmg * c.damage * b.kit.counter * rage(b), pos, m.stun, 0, b);
     let nx = a.x - b.x, ny = a.y - b.y;
     const d = Math.sqrt(nx * nx + ny * ny);
     if (d < 0.01) { nx = b.fx; ny = b.fy; } else { nx /= d; ny /= d; }
@@ -1095,7 +1141,7 @@
     if (live) { vents(s); for (let i = 0; i < N; i++) if (!P[i].off) floor(s, P[i], i); }
 
     for (const p of P) {
-      if (p.sinceHit > REGEN_DELAY && p.posture < 100) p.posture = Math.min(100, p.posture + s.cfg.regen / FPS);
+      if (p.sinceHit > REGEN_DELAY && p.posture < 100) p.posture = Math.min(100, p.posture + (s.cfg.regen / FPS) * (p.perks ? 1 + p.perks.calm : 1));
       if (s.practice && p.sinceHit > REGEN_DELAY) p.hp = Math.min(p.kit.hp, p.hp + 1);
     }
     if (live && !s.world && (P[0].hp <= 0 || P[1].hp <= 0)) {

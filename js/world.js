@@ -1,10 +1,10 @@
 // The adventure: maps, monsters, gear, runes and growth. Like sim.js it draws nothing and touches
 // no devices, so it can be tested without a browser. Fights run on the rules in sim.js.
 //
-// The province and its zones are in province.js. To add to it: a monster is a row in MONSTERS, gear a row in GEAR, a findable rune an entry
+// The province and its zones are in province.js. To add to it: a monster is a row in MONSTERS, gear a row in GEAR and a modifier a row in MODS (both in items.js), a findable rune an entry
 // in a loot list, a place a function in MAPS. Saves keep names, never positions in these tables.
 (function (root) {
-  const Spell = root.Spell;
+  const Spell = root.Spell, { GEAR, SLOTS, QUALITY, UNIQUES, total, makeGear, makeUnique, gearName, effects } = Spell.Items; // gear is in items.js
 
   // ---- growth ----
   // One number per stat runs from 0 to about 110 for a finished character that focuses on two.
@@ -19,52 +19,29 @@
   const curve = (n) => 0.6 + 0.03 * n + 0.0001 * n * n;
   const need = (level) => Math.round((40 * Math.pow(level, 1.2)) / 5) * 5; // experience to the next level
 
-  // ---- gear ----
-  // kit multiplies the numbers of a fighter; stats come on top and grow with the item's level.
-  const SLOTS = { weapon: "Weapon", head: "Head", body: "Body", feet: "Feet", ring: "Ring" };
-  const GEAR = {
-    sword: { name: "Sword", slot: "weapon", look: 0, main: ["str", "vit"], kit: {} },
-    dagger: { name: "Curved blade", slot: "weapon", look: 2, main: ["agi", "str"], kit: { swing: 0.85, blade: 0.85 }, note: "Quick, lighter blows" },
-    axe: { name: "Axe", slot: "weapon", look: 4, main: ["str"], kit: { swing: 1.12, blade: 1.3, force: 1.15 }, note: "Slow, heavy blows" },
-    staff: { name: "Staff", slot: "weapon", look: 1, main: ["mag"], kit: { blade: 0.7, rune: 0.88 }, note: "Faster runes, soft blows" },
-    helm: { name: "Iron helm", slot: "head", main: ["vit", "str"], kit: { ward: 0.96 } },
-    hood: { name: "Hood", slot: "head", main: ["mag", "agi"], kit: {} },
-    mail: { name: "Mail shirt", slot: "body", main: ["vit", "str"], kit: { ward: 0.92, move: 0.97 }, note: "Less damage taken, a little slower" },
-    robe: { name: "Robe", slot: "body", main: ["mag"], kit: { rune: 0.95 }, note: "Faster runes" },
-    jerkin: { name: "Leather jerkin", slot: "body", main: ["agi", "vit"], kit: { ward: 0.96 } },
-    boots: { name: "Boots", slot: "feet", main: ["agi", "vit"], kit: {} },
-    greaves: { name: "Greaves", slot: "feet", main: ["str", "vit"], kit: { ward: 0.97 } },
-    ring: { name: "Ring", slot: "ring", main: ["str", "vit", "agi", "mag"], kit: {} },
-  };
-  const QUALITY = ["Plain", "Good", "Fine", "Noble", "Mythic"]; // the last two are for later parts
+  // ---- runes and what you carry ----
   // What a rune can carry on top of its option.
   const TRAITS = {
     swift: { name: "Swift", note: "cast 30% faster", time: 0.7 },
     fierce: { name: "Fierce", note: "10% more spell damage", power: 1.1 },
     lasting: { name: "Lasting", note: "marks stay 50% longer", last: 1.5 },
   };
-  const BAG = 20, STORE = 60;
+  const BAG = 30, STORE = 60;
 
-  const total = (it) => Object.values(it.s).reduce((a, b) => a + b, 0);
-  function makeGear(base, level, q, rnd) {
-    const B = GEAR[base], s = {};
-    let n = Math.max(1, Math.round((1 + level * 0.35) * (1 + q * 0.2)));
-    const first = B.main[Math.floor(rnd() * B.main.length)], others = Object.keys(STATS);
-    for (; n > 0; n--) { const k = rnd() < 0.7 ? first : rnd() < 0.6 ? B.main[Math.floor(rnd() * B.main.length)] : others[Math.floor(rnd() * 4)]; s[k] = (s[k] || 0) + 1; }
-    return { base, level, q, s };
-  }
   const makeRune = (kind, opt, q, trait) => ({ rune: [kind, opt], q: q || 0, trait: trait || null });
-  const itemName = (it) => (it.rune ? `${it.trait ? TRAITS[it.trait].name + " " : ""}${Spell.RUNES[it.rune[0]].options[it.rune[1] - 1]} rune` : `${QUALITY[it.q]} ${GEAR[it.base].name.toLowerCase()}`);
+  const itemName = (it) => (it.rune ? `${it.trait ? TRAITS[it.trait].name + " " : ""}${Spell.RUNES[it.rune[0]].options[it.rune[1] - 1]} rune` : gearName(it));
   const runePower = (it) => ({ power: (1 + 0.04 * it.q) * ((it.trait && TRAITS[it.trait].power) || 1), time: (1 - 0.03 * it.q) * ((it.trait && TRAITS[it.trait].time) || 1), last: (it.trait && TRAITS[it.trait].last) || 1 });
 
   // ---- the adventurer; this object is what is saved ----
+  // Bag and storage are rows of places, so things stay where you put them.
+  const empty = (n) => Array(n).fill(null), roomIn = (box) => box.indexOf(null);
   function newHero() {
     const runes = [0, 1, 2, 3].map(() => [null, null, null, null]);
     runes[0][0] = makeRune(0, 1); runes[1][0] = makeRune(1, 1); runes[2][0] = makeRune(2, 1); runes[3][1] = makeRune(3, 2);
     return {
       v: 2, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
-      gear: { weapon: { base: "sword", level: 0, q: 0, s: {} }, head: null, body: null, feet: null, ring: null },
-      runes, bag: [], store: [], opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
+      gear: Object.assign(...Object.keys(SLOTS).map((k) => ({ [k]: null })), { weapon: { base: "sword", level: 0, q: 0, s: {}, m: {} } }),
+      runes, bag: empty(BAG), store: empty(STORE), opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
     };
   }
   // A save from this or an older version, made whole; anything unreadable gives nothing.
@@ -73,7 +50,9 @@
     const H = Object.assign(newHero(), d);
     if (d.v === 1) { H.v = 2; if (H.map === "world") { H.x += HX; H.y += HY; } }
     const ok = (it) => it && (it.rune ? Spell.RUNES[it.rune[0]] : GEAR[it.base]);
-    H.bag = H.bag.filter(ok); H.store = H.store.filter(ok);
+    const whole = (box, n) => { const all = (Array.isArray(box) ? box : []).map((it) => (ok(it) ? it : null)); while (all.length > n && all.includes(null)) all.splice(roomIn(all), 1); return all.concat(empty(n)).slice(0, n); };
+    H.bag = whole(H.bag, BAG); H.store = whole(H.store, STORE);
+    H.gear = Object.assign(newHero().gear, d.gear);
     for (const k in H.gear) if (!ok(H.gear[k])) H.gear[k] = null;
     if (!MAPS[H.map] || H.map === "heart") Object.assign(H, { map: "home", x: 6, y: 6.5 });
     return H;
@@ -88,9 +67,10 @@
       hp: Math.round(100 * curve(n.vit)) + (H.level - 1) * 2, move: 0.95 + Math.min(0.3, n.agi * 0.004), dash: 1 + Math.min(0.35, n.agi * 0.005), swing: Math.max(0.72, 1.05 - n.agi * 0.004),
       blade: curve(n.str), force: 0.8 + n.str * 0.02, frail: 1.1 / (1 + n.vit * 0.02), spell: curve(n.mag) + 0.1, rune: Math.max(0.6, 1.12 - n.mag * 0.006), parry: 0, counter: curve(n.str), rage: 0, ward: 1,
     };
-    for (const it of Object.values(H.gear)) if (it) { const b = GEAR[it.base].kit; for (const key in b) k[key] *= b[key]; }
     return k;
   }
+  // The kit and the perks together, gear and all.
+  function fighterOf(H) { const kit = kitOf(H), perks = effects(H.gear, kit); return { kit, perks }; }
   const slotsOf = (H) => H.runes.map((r) => r.map((it) => it && runePower(it)));
 
   // ---- monsters ----
@@ -235,7 +215,7 @@
 
   function enter(a, id, x, y) {
     const H = a.H, L = (a.map = mapOf(id)), s = Spell.create({ cfg: { damage: 4 } }), old = a.s && a.s.players[0];
-    s.world = { w: L.w, h: L.h, solid: L.solid };
+    s.world = { w: L.w, h: L.h, solid: L.solid }; s.rnd = a.rnd;
     s.phase = "fight";
     const me = Spell.player(x, 1, -1);
     Object.assign(me, { y, fy: 1, fx: 0, target: 0, flaskHeal: 0.5, flasks: H.flasks });
@@ -244,6 +224,7 @@
     for (const w of L.spawns) {
       const T = MONSTERS[w.type], q = Spell.player(w.x, -1, -1);
       Object.assign(q.kit, T.kit);
+      if (T.res) q.perks = Object.assign(effects({}, Object.assign({}, q.kit)), { res: T.res });
       Object.assign(q, { y: w.y, hp: T.kit.hp, off: true });
       s.players.push(q);
       a.mobs.push({ type: w.type, home: w, awake: false, dead: 0, cd: 60, plan: null, side: 1, lost: 0, seen: -1, cast: 40 });
@@ -262,7 +243,8 @@
   // After any change of level, stats, gear or runes. Health keeps its share.
   function refit(a) {
     const p = a.s.players[0], share = p.hp / p.kit.hp;
-    p.kit = Object.assign({}, p.kit, kitOf(a.H));
+    const F = fighterOf(a.H);
+    p.kit = Object.assign({}, p.kit, F.kit); p.perks = F.perks; p.flaskHeal = 0.5 * (1 + F.perks.flask);
     p.slots = slotsOf(a.H);
     p.hp = share * p.kit.hp;
     if (p.runes.some((v, k) => !p.slots[k][v - 1])) { p.runes = []; p.clone = null; }
@@ -437,13 +419,15 @@
     if (H.level >= TOP_LEVEL) H.xp = 0;
   }
 
-  const quality = (a, boss) => { const r = a.rnd(); return r < (boss ? 0.35 : 0.06) ? 2 : r < (boss ? 1 : 0.35) ? 1 : 0; };
+  // 0 plain to 3 noble; the mythic ones lie with the rulers of the zones.
+  const quality = (a, boss, level) => { const r = a.rnd() / (1 + a.s.players[0].perks.find); return r < (boss ? 0.14 : 0.02) && level > 5 ? 3 : r < (boss ? 0.5 : 0.13) ? 2 : r < (boss ? 1 : 0.5) ? 1 : 0; };
   function randomRune(a, level, boss) {
     const from = level > 9 ? FOUND.concat(FAR) : FOUND, [k, v] = from[Math.floor(a.rnd() * from.length)], t = Object.keys(TRAITS);
-    return makeRune(k, v, quality(a, boss), a.rnd() < (boss ? 0.8 : 0.4) ? t[Math.floor(a.rnd() * t.length)] : null);
+    return makeRune(k, v, quality(a, boss, 0), a.rnd() < (boss ? 0.8 : 0.4) ? t[Math.floor(a.rnd() * t.length)] : null);
   }
-  const randomGear = (a, level, boss) => { const all = Object.keys(GEAR); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss), a.rnd); };
+  const randomGear = (a, level, boss) => { const all = Object.keys(GEAR); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss, level), a.rnd); };
   function drop(a, item, x, y) { a.drops.push({ item, x, y, t: 0 }); }
+  const heal = (p, n) => { p.hp = Math.min(p.kit.hp, p.hp + n); };
   function slay(a, i) {
     const p = a.s.players[i], m = a.mobs[i], T = MONSTERS[m.type];
     p.off = true; m.dead = 1; m.awake = false;
@@ -451,7 +435,9 @@
     a.s.events.push({ type: "slain", who: i, monster: m.type, xp: T.xp, x: p.x, y: p.y });
     if (a.rnd() < T.gear) drop(a, randomGear(a, T.level, T.boss), p.x, p.y);
     if (a.rnd() < T.rune) drop(a, randomRune(a, T.level, T.boss), p.x + (a.rnd() - 0.5), p.y + 0.4);
-    gain(a, T.xp);
+    const h = a.s.players[0], X = h.perks;
+    if (X.feast && h.hp > 0) heal(h, X.feast);
+    gain(a, Math.round(T.xp * (1 + X.xp)));
   }
 
   const REACH = 1.7;
@@ -480,7 +466,7 @@
       a.H.opened[t.id] = 1;
       const L = t.loot;
       L.runes.forEach(([k, v], n) => drop(a, makeRune(k, v, 1), p.x + 0.2 * n, p.y));
-      L.gear.forEach((g) => drop(a, g ? makeGear(g, L.level, L.q || 1, a.rnd) : randomGear(a, L.level, true), p.x, p.y));
+      L.gear.forEach((g) => drop(a, UNIQUES[g] ? makeUnique(g) : g ? makeGear(g, L.level, L.q || 1, a.rnd) : randomGear(a, L.level, true), p.x, p.y));
       ev.push({ type: "chest", x: t.x, y: t.y });
     } else if (t.type === "storage") ev.push({ type: "storage" });
     else if (t.type === "waystone") { const fresh = !a.H.ways[t.id]; a.H.ways[t.id] = 1; p.flasks = FLASKS; ev.push({ type: "waystone", id: t.id, fresh }); }
@@ -494,10 +480,10 @@
     a.drops = a.drops.filter((q) => {
       q.t++;
       if (q.t < 25 || Math.hypot(q.x - p.x, q.y - p.y) > 1) return true;
-      if (a.H.bag.length >= BAG) { a.full = true; return true; }
-      const it = q.item;
+      const it = q.item, room = roomIn(a.H.bag);
+      if (room < 0) { a.full = true; return true; }
       if (it.rune && !a.H.runes[it.rune[0]][it.rune[1] - 1]) { a.H.runes[it.rune[0]][it.rune[1] - 1] = it; refit(a); a.s.events.push({ type: "loot", item: it, slotted: true }); } // a rune you had no version of goes straight in
-      else { a.H.bag.push(it); a.s.events.push({ type: "loot", item: it }); }
+      else { a.H.bag[room] = it; a.s.events.push({ type: "loot", item: it }); }
       return false;
     });
   }
@@ -524,6 +510,8 @@
       if (!a.over++) { H.xp = Math.max(0, Math.round(H.xp - need(H.level) * 0.1)); s.events.push({ type: "died" }); }
       return a;
     }
+    if (h.perks.regen) heal(h, h.perks.regen / 60);
+    if (h.perks.riposte && s.events.some((e) => (e.type === "parry" || e.type === "counter") && e.who === 0)) heal(h, h.perks.riposte);
     if (inBox(a.map.safe, h.x, h.y)) h.hp = Math.min(h.kit.hp, h.hp + h.kit.hp * 0.0006);
     pickUp(a);
     if (s.frame % 20 === 0) explore(a);
@@ -537,22 +525,30 @@
 
   // ---- what the character screen does ----
   function spend(a, stat) { const H = a.H; if (H.points > 0 && STATS[stat]) { H.points--; H.stats[stat]++; refit(a); } }
-  // Puts a thing from the bag on, and what it replaces back in the bag.
-  function equip(a, n) {
-    const H = a.H, it = H.bag[n];
-    if (!it) return;
-    const row = it.rune ? H.runes[it.rune[0]] : H.gear, key = it.rune ? it.rune[1] - 1 : GEAR[it.base].slot, old = row[key];
-    row[key] = it;
-    if (old) H.bag[n] = old; else H.bag.splice(n, 1);
+  // Places are named "bag 3", "store 12", "gear head" and "rune 0 1".
+  function boxOf(H, at) { const [w, i, j] = at.split(" "); return w === "bag" ? [H.bag, +i] : w === "store" ? [H.store, +i] : w === "gear" ? [H.gear, i] : [H.runes[i], +j]; }
+  const look = (H, at) => { const [box, k] = boxOf(H, at); return box[k] || null; };
+  function fits(it, at) {
+    const [w, i, j] = at.split(" ");
+    if (w === "gear") return !it.rune && GEAR[it.base].slot === i.replace("2", "");
+    return w !== "rune" || (!!it.rune && it.rune[0] === +i && it.rune[1] === +j + 1);
+  }
+  // Moves a thing to a place; what lay there comes back the other way. False when it can't.
+  function drag(a, from, to) {
+    const H = a.H, it = look(H, from), other = look(H, to);
+    if (!it || from === to || !fits(it, to) || (other && !fits(other, from))) return false;
+    if (!other && (from === "gear weapon" || from.startsWith("rune"))) return false; // never without a weapon or a rune you own
+    const [A, i] = boxOf(H, from), [B, j] = boxOf(H, to);
+    B[j] = it; A[i] = other;
     refit(a);
+    return true;
   }
-  function takeOff(a, slot) { const H = a.H; if (slot !== "weapon" && H.gear[slot] && H.bag.length < BAG) { H.bag.push(H.gear[slot]); H.gear[slot] = null; refit(a); } }
-  function move(a, n, out) { // between bag and storage
-    const [from, to, max] = out ? [a.H.store, a.H.bag, BAG] : [a.H.bag, a.H.store, STORE];
-    if (from[n] && to.length < max) to.push(from.splice(n, 1)[0]);
-  }
-  const discard = (a, n) => a.H.bag.splice(n, 1);
+  // Where a thing would go when you put it on: for rings the empty finger first.
+  const homeOf = (H, it) => (it.rune ? `rune ${it.rune[0]} ${it.rune[1] - 1}` : "gear " + (GEAR[it.base].slot === "ring" && H.gear.ring && !H.gear.ring2 ? "ring2" : GEAR[it.base].slot));
+  const equip = (a, n) => !!a.H.bag[n] && drag(a, "bag " + n, homeOf(a.H, a.H.bag[n]));
+  const stow = (a, from, box) => { const k = roomIn(a.H[box]); return k >= 0 && drag(a, from, `${box} ${k}`); }; // to the first free place
+  function discard(a, at) { const [box, k] = boxOf(a.H, at); if (/^(bag|store)/.test(at)) box[k] = null; }
 
   Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, FLASKS, TOP_LEVEL, POINTS, FOUND, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW }, Land, HX, HY,
-    curve, need, total, travel, CELL, zoneAt, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, takeOff, move, discard, gain, noise, hash };
+    curve, need, total, travel, CELL, zoneAt, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, discard, drag, fits, look, homeOf, stow, fighterOf, gain, noise, hash };
 })(typeof window === "undefined" ? globalThis : window);

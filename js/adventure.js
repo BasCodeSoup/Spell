@@ -113,16 +113,15 @@
     if (t) $("t-use").textContent = { chest: "Open", storage: "Open", bed: "Sleep", elder: "Talk", sign: "Read", well: "Fill", waystone: "Travel" }[t.type];
   }
 
-  // ---- the sheet ----
-  function open(which, storage) { tab = which; atStore = storage; pick = null; Spell.Host.show("sheet"); paint(); const f = $("bag").querySelector(".cell") || $("closesheet"); f.focus(); }
-  function close() { save(); Spell.Host.show("play"); }
+  // ---- the sheet: stats or storage on the left, what you wear above the bag on the right ----
+  const I = Spell.Items;
+  let hover = null;
+  function open(which, storage) { tab = which; atStore = storage; pick = hover = null; wipe = false; Spell.Host.show("sheet"); paint(); const f = $("bag").querySelector(".cell") || $("closesheet"); f.focus({ preventScroll: true }); tip(); }
+  function close() { drop(null); hover = pick = null; tip(); save(); Spell.Host.show("play"); }
   function picture(it) { const c = document.createElement("canvas"); c.width = c.height = 24; const s = Spell.WorldArt.icon(it); c.getContext("2d").drawImage(s, 0, 0); return c; }
-  const statLine = (it) => Object.entries(it.s).map(([k, v]) => `+${v} ${W.STATS[k].name}`).join(", ") || "No bonuses";
-  const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`cast ${Math.round((1 - r.time) * 100)}% faster`); if (r.last > 1) out.push("marks stay 50% longer"); return out.join(", ") || "No bonuses"; };
-  const kindLine = (it) => (it.rune ? `${W.QUALITY[it.q]}, goes in ${Spell.RUNES[it.rune[0]].name}` : `${W.SLOTS[W.GEAR[it.base].slot]}, item level ${it.level}`);
-  const describe = (it) => [kindLine(it), it.rune ? runeLine(it) : statLine(it), !it.rune && W.GEAR[it.base].note].filter(Boolean);
-  const itemAt = (at) => { if (!at) return null; const [w, i, j] = at.split(" "); return w === "bag" ? H.bag[i] : w === "store" ? H.store[i] : w === "gear" ? H.gear[i] : H.runes[i][j]; };
-  const worn = (it) => (it.rune ? H.runes[it.rune[0]][it.rune[1] - 1] : H.gear[W.GEAR[it.base].slot]);
+  const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`Cast ${Math.round((1 - r.time) * 100)}% faster`); if (r.last > 1) out.push("Ground effects last 50% longer"); return out; };
+  const modsOf = (it) => (it.rune ? runeLine(it) : I.statLines(it).concat(I.modLines(it)));
+  const itemAt = (at) => (at ? W.look(H, at) : null);
 
   function cell(at, it, empty) {
     const b = document.createElement("button");
@@ -133,68 +132,141 @@
     if (pick === at) b.setAttribute("aria-pressed", "true");
     return b;
   }
+  const pc = (v) => `${Math.round(v * 100)}%`, one = (v) => String(Math.round(v * 10) / 10);
+  // The numbers on the left. Rows that gear alone can give appear once you have them.
+  function numbers() {
+    const p = a.s.players[0], k = p.kit, x = p.perks, E = ["", "Water", "Fire", "Grass", "Electric"], light = Spell.MOVES.lightSwing.dmg * 4 * k.blade, heavy = Spell.MOVES.heavySwing.dmg * 4 * k.blade * (1 + x.heavy), add = x.hit.reduce((n, v) => n + v, 0);
+    const each = (list, name, f) => [1, 2, 3, 4].filter((e) => list[e]).map((e) => [name.replace("*", E[e].toLowerCase()).replace(/^./, (c) => c.toUpperCase()), f(list[e])]);
+    return {
+      Sword: [["Light blow", one(light + add)], ["Heavy blow", one(heavy + add * 2)], ["Time per blow", pc(k.swing)], ["Posture damage", pc(k.force)], ...each(x.hit, "* damage per blow", one), ["Critical hit chance", x.crit && pc(x.crit)], ["Critical hit damage", x.crit && "+" + pc(x.critdmg)], ["Against broken posture", x.open && "+" + pc(x.open + 0.5)], ["Extra when nearly dead", k.rage && "up to " + pc(k.rage)]],
+      Spells: [["Spell damage", pc(k.spell)], ["Time per rune", `${((Spell.DEFAULTS.rune * k.rune) / 60).toFixed(2)} s`], ...each(x.sp, "* spells", (v) => "+" + pc(v)), ["Ground effects last", x.last && "+" + pc(x.last)], ["Ground effects wider", x.wide && "+" + pc(x.wide)], ["Burning ground", x.burn && "+" + pc(x.burn)], ...each(x.lay, "Heavy blow leaves *", pc), ...each(x.trail, "Dash leaves *", (v) => `${one(v)} s`)],
+      Defence: [["Health", k.hp], ["Damage taken", pc(k.ward)], ["Less from blows", x.armour && pc(x.armour)], ["Off every hit", x.block && one(x.block)], ["Evasion", x.evade && pc(x.evade)], ...each(x.res, "* resistance", pc), ["Posture lost", pc(k.frail)], ["Posture recovery", x.calm && "+" + pc(x.calm)], ["Shorter stuns", x.steady && pc(x.steady)], ["Damage to attackers", x.thorns && one(x.thorns)]],
+      "Healing and timing": [["Health per second", x.regen && one(x.regen)], ["Health from sword damage", x.leech && pc(x.leech)], ["Health from spell damage", x.mend && pc(x.mend)], ["Health per kill", x.feast && one(x.feast)], ["Health per parry or counter", x.riposte && one(x.riposte)], ["Flask", pc(p.flaskHeal)], ["Time to parry", `${((Spell.DEFAULTS.parry + k.parry) / 60).toFixed(2)} s`], ["Counter damage", pc(k.counter)], ["Walking speed", pc(k.move)], ["Dash length", pc(k.dash)], ["Vines slow you less", x.vines && pc(x.vines)], ["Better items", x.find && "+" + pc(x.find)], ["Experience", x.xp && "+" + pc(x.xp)]],
+    };
+  }
   function paint() {
-    const focus = document.activeElement && document.activeElement.dataset, keep = focus && (focus.at ? `[data-at="${focus.at}"]` : focus.stat ? `[data-stat="${focus.stat}"]` : focus.tab ? `[data-tab="${focus.tab}"]` : null);
-    const n = W.sum(H), k = a.s.players[0].kit;
+    const now = document.activeElement && document.activeElement.dataset, keep = now && (now.at ? `[data-at="${now.at}"]` : now.stat ? `[data-stat="${now.stat}"]` : now.tab ? `[data-tab="${now.tab}"]` : null);
+    const n = W.sum(H), scroll = ["sums", "store"].map((id) => $(id).scrollTop);
     $("sheet").classList.toggle("storing", atStore);
-    $("sheet-title").textContent = atStore ? "Storage" : `Level ${H.level} adventurer`;
-    $("points").textContent = H.points ? `${H.points} ${H.points === 1 ? "point" : "points"} to spend` : "No points to spend. Every level gives three.";
-    $("stats").innerHTML = Object.entries(W.STATS).map(([id, S]) => `<li><span>${S.name} <b>${n[id]}</b><small>${S.note}</small></span><button data-stat="${id}" aria-label="Raise ${S.name}" ${H.points ? "" : "disabled"}>+</button></li>`).join("");
-    $("sums").textContent = `${k.hp} health, sword ${pc(k.blade)}, spells ${pc(k.spell)}, runes ${(Spell.DEFAULTS.rune * k.rune / 60).toFixed(2)} s`;
+    $("sheet-title").textContent = atStore ? "Storage" : `Level ${H.level}`;
+    $("statbox").hidden = atStore; $("storebox").hidden = !atStore;
+    $("points").textContent = H.points ? `${H.points} ${H.points === 1 ? "point" : "points"} to spend` : "Every level gives three points.";
+    $("stats").innerHTML = Object.entries(W.STATS).map(([id, S]) => `<li title="${S.note}"><span>${S.name} <b>${n[id]}</b></span><button data-stat="${id}" aria-label="Raise ${S.name}: ${S.note}" ${H.points ? "" : "disabled"}>+</button></li>`).join("");
+    $("sums").innerHTML = Object.entries(numbers()).map(([name, rows]) => `<h3>${name}</h3><dl>${rows.filter((r) => r[1]).map(([t, v]) => `<dt>${t}</dt><dd>${v}</dd>`).join("")}</dl>`).join("");
     const gear = $("gear"); gear.innerHTML = "";
     for (const s in W.SLOTS) gear.append(cell("gear " + s, H.gear[s], W.SLOTS[s]));
     for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
-    $("tab-bag").hidden = tab !== "bag"; $("tab-runes").hidden = tab !== "runes"; $("storebox").hidden = !atStore;
-    const bag = $("bag"); bag.innerHTML = "";
-    for (let i = 0; i < W.BAG; i++) bag.append(cell("bag " + i, H.bag[i]));
-    $("bagcount").textContent = `Bag ${H.bag.length} / ${W.BAG}`;
-    if (atStore) { const st = $("store"); st.innerHTML = ""; for (let i = 0; i < W.STORE; i++) st.append(cell("store " + i, H.store[i])); $("storecount").textContent = `Storage ${H.store.length} / ${W.STORE}`; }
+    $("tab-bag").hidden = tab !== "bag"; $("tab-runes").hidden = tab !== "runes";
+    const full = (box) => box.filter(Boolean).length, fill = (id, box) => { const e = $(id); e.innerHTML = ""; box.forEach((it, i) => e.append(cell(`${id} ${i}`, it))); };
+    fill("bag", H.bag); $("bagcount").textContent = `Bag ${full(H.bag)} / ${W.BAG}`;
+    if (atStore) { fill("store", H.store); $("storecount").textContent = `Storage ${full(H.store)} / ${W.STORE}`; }
     const r = $("slots"); r.innerHTML = "";
     Spell.RUNES.forEach((R, i) => { const h = document.createElement("b"); h.textContent = R.name; r.append(h); R.options.forEach((o, j) => { const c = cell(`rune ${i} ${j}`, H.runes[i][j], "?"), t = document.createElement("small"); t.textContent = H.runes[i][j] ? o : "Not found"; c.append(t); r.append(c); }); });
-    detail();
+    const dev = Input.device();
+    $("howto").textContent = dev === "touch" ? "Tap something to see it, or drag it where you want it." : dev === "pad" ? "A selects, A again puts it on. B closes." : `Drag things where you want them. Double-click ${atStore ? "moves them between bag and storage" : "puts them on or takes them off"}.`;
+    ["sums", "store"].forEach((id, i) => { $(id).scrollTop = scroll[i]; });
     const f = keep && $("sheet").querySelector(keep);
-    if (f && !f.disabled) f.focus();
+    if (f && !f.disabled) f.focus({ preventScroll: true });
+    tip();
   }
-  const pc = (v) => `${Math.round(v * 100)}%`;
-  function detail() {
-    const it = itemAt(pick), box = $("detail"); box.innerHTML = "";
-    if (!it) { box.textContent = tab === "runes" ? "A spell takes one rune from each row, in this order. Pick a rune to see what it adds." : "Pick something to see what it does. Pick it again to use it."; return; }
-    const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
-    add("b", W.itemName(it), "q" + it.q);
-    for (const t of describe(it)) add("p", t);
-    const [where, i] = pick.split(" "), on = worn(it);
-    if ((where === "bag" || where === "store") && on) add("p", `${it.rune ? "Slotted now" : "Worn now"}: ${W.itemName(on)}. ${it.rune ? runeLine(on) : statLine(on)}`, "now");
-    const row = add("div", "", "row"), act = (name, label, main) => { const b = document.createElement("button"); b.dataset.act = name; b.textContent = label; if (main) b.className = "main"; row.append(b); };
-    if (where === "bag") { if (atStore) act("put", "Store", true); act("wear", it.rune ? "Slot it" : "Wear it", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
-    if (where === "store") act("take", "Take", true);
-    if (where === "gear" && i !== "weapon") act("off", "Take off", true);
+
+  // What the pointed at or picked thing does, beside it, with what you wear now for comparison.
+  function tip() {
+    const box = $("tip"), at = pick || hover, it = Spell.Host.screen === "sheet" && !held && itemAt(at);
+    box.className = it ? "on" + (pick ? " held" : "") : "";
+    box.innerHTML = "";
+    if (!it) return;
+    const add = (tag, text, cls, to) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; (to || box).append(e); return e; };
+    const card = (q, to) => {
+      add("b", W.itemName(q), `q${q.q}n`, to);
+      add("p", q.rune ? `${W.QUALITY[q.q]} ${Spell.RUNES[q.rune[0]].name.toLowerCase()} rune` : `${W.QUALITY[q.q]} ${W.GEAR[q.base].name.toLowerCase()}, item level ${q.level}`, "dim", to);
+      if (!q.rune && W.GEAR[q.base].note) add("p", W.GEAR[q.base].note, "", to);
+      for (const t of modsOf(q)) add("p", t, "mod", to);
+    };
+    card(it);
+    const home = W.homeOf(H, it), on = itemAt(home);
+    if (/^(bag|store)/.test(at) && on) { const d = add("div", "", "now"); add("p", it.rune ? "In use now" : "Wearing now", "dim", d); card(on, d); }
+    if (pick) {
+      const row = add("div", "", "row"), act = (name, label, main) => { const b = add("button", label, main ? "main" : "", row); b.dataset.act = name; };
+      const [where, i] = at.split(" ");
+      if (where === "bag") { if (atStore) act("put", "Store", true); act("wear", it.rune ? "Use this rune" : "Put on", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
+      if (where === "store") act("take", "Take", true);
+      if (where === "gear" && i !== "weapon") act("off", "Take off", true);
+    }
+    const c = $("sheet").querySelector(`[data-at="${at}"]`).getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    let x = c.left - w - 10, y = c.top - 20;
+    if (x < 8) x = c.right + 10;
+    if (x + w > innerWidth - 8) { x = (innerWidth - w) / 2; y = c.bottom + 8 + h < innerHeight ? c.bottom + 8 : c.top - h - 8; } // a phone: above or below
+    box.style.left = `${Math.max(8, x)}px`; box.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, y))}px`;
   }
-  function act(name) {
-    const [, i] = pick.split(" ");
-    if (name === "drop" && !wipe) { wipe = true; detail(); $("detail").querySelector('[data-act="drop"]').focus(); return; }
-    ({ wear: () => W.equip(a, +i), put: () => W.move(a, +i, false), take: () => W.move(a, +i, true), off: () => W.takeOff(a, i), drop: () => W.discard(a, +i) })[name]();
-    wipe = false;
-    if (!itemAt(pick)) pick = null;
+  // The thing to do with what lies there: put on, take off, or carry between bag and storage.
+  function main(at) { const w = at.split(" ")[0]; act(w === "bag" ? (atStore ? "put" : "wear") : w === "store" ? "take" : w === "gear" && at !== "gear weapon" ? "off" : "", at); }
+  function act(name, at = pick) {
+    if (!name || !itemAt(at)) return;
+    if (name === "drop" && !wipe) { wipe = true; tip(); $("tip").querySelector('[data-act="drop"]').focus(); return; }
+    ({ wear: () => W.equip(a, +at.split(" ")[1]), put: () => W.stow(a, at, "store"), take: () => W.stow(a, at, "bag"), off: () => W.stow(a, at, "bag"), drop: () => W.discard(a, at) })[name]();
+    wipe = false; pick = hover = null;
     paint();
-    if (!$("sheet").contains(document.activeElement)) ($("bag").querySelector(".cell") || $("closesheet")).focus();
+    const f = $("sheet").querySelector(`[data-at="${at}"]`);
+    if (f) f.focus({ preventScroll: true });
     save();
   }
   function click(b) {
     if (b.id === "closesheet") return close();
-    if (b.dataset.tab) { tab = b.dataset.tab; pick = null; wipe = false; return paint(); }
+    if (b.dataset.tab) { tab = b.dataset.tab; pick = hover = null; wipe = false; return paint(); }
     if (b.dataset.stat) { W.spend(a, b.dataset.stat); paint(); if (!document.activeElement || document.activeElement === document.body) $("closesheet").focus(); return save(); }
     if (b.dataset.act) return act(b.dataset.act);
     if (b.dataset.at) {
-      const again = pick === b.dataset.at && itemAt(pick);
       wipe = false;
-      if (again) { const main = $("detail").querySelector(".main"); if (main) return act(main.dataset.act); }
-      pick = b.dataset.at; paint();
+      if (pick === b.dataset.at && itemAt(pick)) return main(pick);
+      pick = itemAt(b.dataset.at) ? b.dataset.at : null; paint();
     }
+  }
+
+  // ---- dragging ----
+  let held = null, press = null, quiet = false; // press: a finger or button is down on a thing but hasn't moved yet
+  const under = (e) => { const q = document.elementFromPoint(e.clientX, e.clientY); return q && q.closest("#sheet .cell, #trash"); };
+  function lift(e) {
+    held = press.at; pick = hover = null; tip();
+    const it = itemAt(held), g = picture(it); g.id = "ghost"; document.body.append(g);
+    $("sheet").classList.add("dragging");
+    for (const c of $("sheet").querySelectorAll(".cell")) { const to = c.dataset.at, o = itemAt(to); c.removeAttribute("aria-pressed"); c.classList.toggle("lifted", to === held); c.classList.toggle("fits", to !== held && W.fits(it, to) && (o ? W.fits(o, held) : held !== "gear weapon" && !held.startsWith("rune"))); }
+    $("trash").classList.toggle("can", /^(bag|store)/.test(held));
+    move(e);
+  }
+  function move(e) { const g = $("ghost"); g.style.left = `${e.clientX}px`; g.style.top = `${e.clientY}px`; const u = under(e); $("trash").classList.toggle("on", !!u && u.id === "trash"); }
+  function drop(e) {
+    press = null;
+    if (!held) return;
+    const from = held, u = e && under(e);
+    held = null;
+    $("ghost").remove(); $("trash").className = ""; $("sheet").classList.remove("dragging");
+    if (u && u.id === "trash" && /^(bag|store)/.test(from)) W.discard(a, from); else if (u && u.dataset.at) W.drag(a, from, u.dataset.at);
+    paint(); save();
+  }
+  function hands() {
+    const box = $("sheet"), at = (e) => { const c = e.target.closest && e.target.closest(".cell"); return c && itemAt(c.dataset.at) ? c.dataset.at : null; };
+    box.addEventListener("pointerdown", (e) => { quiet = false; if (!a || e.button) return; const from = at(e); if (from) press = { at: from, x: e.clientX, y: e.clientY, id: e.pointerId }; else if (pick && !e.target.closest("#tip")) { pick = null; tip(); } });
+    addEventListener("pointermove", (e) => {
+      if (press && e.pointerId === press.id && !held && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 7) lift(e);
+      else if (held && press && e.pointerId === press.id) move(e);
+    });
+    addEventListener("pointerup", (e) => { if (press && e.pointerId === press.id) { quiet = !!held; drop(e); } });
+    addEventListener("pointercancel", (e) => { if (press && e.pointerId === press.id) { drop(null); if (a && Spell.Host.screen === "sheet") paint(); } });
+    box.addEventListener("pointerover", (e) => { if (e.pointerType !== "mouse" || held || !a) return; const to = at(e); if (to !== hover) { hover = to; if (!pick) tip(); } });
+    box.addEventListener("focusin", (e) => { if (Input.device() !== "pad" && !byKeys) return; hover = at(e); if (!pick) tip(); });
+    box.addEventListener("dragstart", (e) => e.preventDefault());
+    box.addEventListener("contextmenu", (e) => { const from = at(e); if (from && a) { e.preventDefault(); if (Input.device() !== "touch") main(from); } });
+    box.addEventListener("click", (e) => { const b = e.target.closest("button"); if (quiet) { quiet = false; return; } if (b && a) click(b); });
   }
 
   // Controllers and arrow keys walk over the buttons: the nearest one in that direction.
   const panel = () => $(Spell.Host.screen === "map" ? "atlas" : "sheet"), shown = () => Spell.Host.screen === "sheet" || Spell.Host.screen === "map";
+  let byKeys = false;
   function walk([x, y]) {
+    if (pick) { pick = null; tip(); }
+    byKeys = true;
+    setTimeout(() => { byKeys = false; }, 0);
     const all = [...panel().querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent), now = document.activeElement;
     if (!all.includes(now)) return all[0].focus();
     const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = mid(now);
@@ -207,6 +279,7 @@
     if (!shown()) return false;
     if (press.dir) walk(press.dir);
     if (press.a && document.activeElement && panel().contains(document.activeElement)) document.activeElement.click();
+    if (press.b && pick) { pick = null; wipe = false; tip(); return true; }
     if (press.b || press.back || press.start) { close(); return true; }
     return false;
   }
@@ -219,7 +292,7 @@
   }
   function init() {
     entry();
-    $("sheet").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && a) click(b); });
+    hands();
     $("openmap").onclick = () => a && a.s.players[0].hp > 0 && map(false);
     $("closeatlas").onclick = close;
     $("ways").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && a && W.travel(a, b.dataset.way)) { close(); log(`You travel to ${b.textContent === "Town" ? "town" : b.textContent}.`); } });

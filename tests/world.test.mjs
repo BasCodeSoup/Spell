@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "../js/sim.js";
+import "../js/items.js";
 import "../js/world.js";
 import "../js/province.js";
 const S = globalThis.Spell, W = S.World;
@@ -43,6 +44,38 @@ test("a save from the first version lands on the same spot", () => {
   const old = Object.assign(W.newHero(), { v: 1, map: "world", x: 40, y: 34 }); delete old.ways; delete old.seen;
   const H = W.readSave(JSON.parse(JSON.stringify(old)));
   assert.deepEqual([H.v, H.x, H.y, H.ways.town], [2, 40 + W.HX, 34 + W.HY, 1]);
+});
+
+test("dragging swaps, refuses what does not fit and never leaves you without a weapon", () => {
+  const a = start(), H = a.H, r = seeded(5);
+  H.bag[4] = W.makeGear("ring", 10, 2, r); H.bag[5] = W.makeGear("ring", 10, 2, r); H.bag[6] = W.makeGear("helm", 10, 2, r);
+  assert.equal(W.drag(a, "bag 6", "gear feet"), false); assert.ok(W.drag(a, "bag 4", "gear ring2")); assert.ok(W.equip(a, 5));
+  assert.ok(H.gear.ring && H.gear.ring2); assert.equal(W.drag(a, "gear weapon", "bag 9"), false); assert.equal(W.drag(a, "rune 0 0", "bag 9"), false);
+  assert.equal(W.drag(a, "gear ring", "bag 6"), false); assert.equal(H.bag[6].base, "helm");
+});
+
+test("modifiers work in a fight", () => {
+  const blow = (m, res) => {
+    const a = start(); a.H.gear.ring = { base: "ring", level: 1, q: 1, s: {}, m }; W.enter(a, "world", W.HX + 54.5, W.HY + 34);
+    const P = a.s.players[0], q = S.player(P.x + 1.2, -1, -1); q.y = P.y; q.hp = q.kit.hp = 500; if (res) q.perks = { ...S.Items.effects({}, { ...q.kit }), res: [0, 0, res, 0, 0] };
+    a.s.players = [P, q]; P.fx = 1; P.fy = 0; P.hp = 30;
+    for (let f = 0; f < 60; f++) S.step(a.s, [{ ...S.NO_INPUT, ax: 1, heavy: f === 0 }, S.NO_INPUT]);
+    return { lost: 500 - q.hp, hero: P.hp, marks: a.s.marks.filter((k) => k.mine === 0).length };
+  };
+  const plain = blow({}), near = (x, y) => assert.ok(Math.abs(x - y) < 0.02, `${x} is not ${y}`);
+  assert.ok(plain.lost > 0);
+  near(blow({ heavy: 50 }).lost, plain.lost * 1.5);
+  near(blow({ hit2: 5 }).lost, plain.lost + 10);
+  near(blow({ hit2: 5 }, 0.5).lost, plain.lost + 5);
+  assert.ok(blow({ leech: 8 }).hero > 30);
+  assert.equal(blow({ lay1: 100 }).marks, 3);
+});
+
+test("every kind of gear rolls modifiers with a readable line", () => {
+  const I = S.Items, r = seeded(11), met = new Set();
+  for (const b in I.GEAR) for (let k = 0; k < 150; k++) { const it = W.makeGear(b, 1 + (k % 40), k % 4, r); for (const id in it.m) { met.add(id); assert.ok(it.m[id] > 0); } assert.ok(!/#|undefined|NaN/.test(I.modLines(it).join() + W.itemName(it))); }
+  assert.equal(met.size, Object.keys(I.MODS).length);
+  for (const u in I.UNIQUES) assert.ok(I.modLines(I.makeUnique(u)).length === 5 && W.ZONES.some((Z) => Z.id === u));
 });
 
 test("an adventurer starts below a duel fighter and can end about five times as strong", () => {
@@ -87,20 +120,20 @@ test("levels, gear, runes and storage keep everything", () => {
   W.gain(a, W.need(1) + W.need(2) + 5);
   assert.deepEqual([H.level, H.xp, H.points], [3, 5, 6]);
   const hp = a.s.players[0].kit.hp; W.spend(a, "vit"); assert.ok(a.s.players[0].kit.hp > hp); assert.equal(H.points, 5);
-  H.bag.push(W.makeGear("axe", 5, 1, seeded(3)), W.makeRune(3, 2, 2, "fierce"));
+  H.bag[0] = W.makeGear("axe", 5, 1, seeded(3)); H.bag[1] = W.makeRune(3, 2, 2, "fierce");
   W.equip(a, 0); assert.equal(H.gear.weapon.base, "axe"); assert.equal(H.bag[0].base, "sword");
-  W.equip(a, 1); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.bag.length, 2);
-  W.move(a, 0, false); assert.equal(H.store.length, 1); W.move(a, 0, true); assert.equal(H.bag.length, 2);
+  W.equip(a, 1); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.bag.filter(Boolean).length, 2);
+  assert.ok(W.stow(a, "bag 0", "store")); assert.equal(H.store[0].base, "sword"); assert.ok(W.drag(a, "store 0", "bag 7")); assert.equal(H.bag[7].base, "sword");
   const again = W.readSave(JSON.parse(JSON.stringify(W.store(a))));
   assert.deepEqual(again, H);
   assert.equal(W.readSave({ v: 9 }), null); assert.equal(W.readSave("x"), null);
 });
 
 test("dying costs a little experience and nothing else", () => {
-  const a = start(); a.H.xp = 30; a.H.bag.push(W.makeRune(1, 2));
+  const a = start(); a.H.xp = 30; a.H.bag[0] = W.makeRune(1, 2);
   a.s.players[0].hp = 0; W.step(a, S.NO_INPUT);
   assert.ok(a.s.events.some((e) => e.type === "died")); W.wakeUp(a);
-  assert.deepEqual([a.map.id, a.H.xp, a.H.bag.length, a.H.level], ["home", 26, 1, 1]);
+  assert.deepEqual([a.map.id, a.H.xp, a.H.bag.filter(Boolean).length, a.H.level], ["home", 26, 1, 1]);
   assert.equal(a.s.players[0].hp, a.s.players[0].kit.hp);
 });
 
