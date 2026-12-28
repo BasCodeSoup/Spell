@@ -31,6 +31,7 @@ body[data-screen=menu] #menu{display:flex}
 .row{display:flex;gap:6px;flex-wrap:wrap}.row>*{flex:1 1 auto}
 .levels{display:flex;gap:6px}.levels button{flex:1;padding:8px 6px}
 .levels button[aria-pressed=true]{background:var(--wood);color:#fff6dc;box-shadow:0 calc(-1*var(--px)) var(--ink),0 var(--px) var(--ink),var(--px) 0 var(--ink),calc(-1*var(--px)) 0 var(--ink),inset 0 var(--px) #4a2a20}
+.heroes{display:grid;grid-template-columns:repeat(3,1fr)}.heroes button{display:grid;justify-items:center;padding:4px 2px 6px;font-size:18px;line-height:1}.heroes canvas{width:64px;height:88px;image-rendering:pixelated;margin-top:-6px}
 .arenas{flex-wrap:wrap}.arenas button{flex:1 0 28%}
 #menu h3{margin:4px 0 0;font-weight:400;font-size:22px}
 #note:empty{display:none}
@@ -141,6 +142,12 @@ body.touch #pause::after{content:"II";font-size:24px}
   <div class="levels" role="group" aria-label="Bot strength">
     <button id="l-easy" data-level="easy">Easy</button><button id="l-normal" data-level="normal">Normal</button><button id="l-hard" data-level="hard">Hard</button>
   </div>
+  <h3 id="mine-h">You</h3>
+  <div class="levels heroes" id="mine" role="group" aria-labelledby="mine-h"></div>
+  <p id="mine-note" role="status"></p>
+  <h3 id="theirs-h">Opponent</h3>
+  <div class="levels heroes" id="theirs" role="group" aria-labelledby="theirs-h"></div>
+  <p id="theirs-note" role="status"></p>
   <h3 id="arena-h">Arena</h3>
   <div class="levels arenas" id="arenas" role="group" aria-labelledby="arena-h"></div>
   <p id="arena-note" role="status"></p>
@@ -196,6 +203,14 @@ body.touch #pause::after{content:"II";font-size:24px}
     <li><b>Water and fire:</b> steam. Nobody inside can be seen, not even you.</li>
     <li><b>Grass and fire:</b> the vines catch fire one by one and burn longer than a plain fire.</li>
     <li><b>Grass and electric:</b> the vines harden into barriers that stop players, swords and spells. A heavy or a spell breaks them.</li>
+  </ul>
+  <h2>Characters</h2>
+  <ul>
+    <li><b>Knight:</b> slow, most health, hard to break. Heavy on posture, weak spells.</li>
+    <li><b>Sorcerer:</b> normal speed, least health. Runes take a third less time. Posture breaks easily.</li>
+    <li><b>Trickster:</b> fastest, longest dash and quickest blows, but they do little to posture. Breaks easily.</li>
+    <li><b>Monk:</b> half as much time again to parry and counter, and much stronger counters. Softer plain blows.</li>
+    <li><b>Berserker:</b> sword blows grow with every bit of health lost, up to twice as hard. Slower runes, weaker spells.</li>
   </ul>
   <h2>Sword moves</h2>
   <ul>

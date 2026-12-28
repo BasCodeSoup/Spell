@@ -542,3 +542,39 @@ test("a grate warns, then hurts and throws whoever stands on it", () => {
   for (let f = 0; f < 30; f++) Spell.step(s, [idle, idle]);
   assert.ok(warned >= 60 && s.players[0].hp < 97 && s.players[0].x > 1.5);
 });
+
+// ---- characters ----
+const as = (name) => S.HEROES.findIndex((h) => h.name === name);
+const duel = (a, b, gap) => {
+  const s = Spell.create({ heroes: [as(a), as(b)] });
+  s.phase = "fight";
+  s.players[0].x = -gap / 2; s.players[1].x = gap / 2;
+  return s;
+};
+
+test("characters walk, build runes and strike at their own pace", () => {
+  const walked = (h) => { const s = duel(h, "Monk", 14); for (let f = 0; f < 60; f++) Spell.step(s, [{ ...idle, mx: 1, ax: 1 }, idle]); return s.players[0].x; };
+  assert.ok(walked("Knight") < walked("Sorcerer") && walked("Sorcerer") < walked("Trickster"));
+  const runeAt = (h) => { const s = duel(h, "Monk", 14); for (let f = 0; f < 120; f++) { Spell.step(s, [{ ...idle, ax: 1, rune: f === 0 ? 1 : 0 }, idle]); if (s.events.some((e) => e.type === "rune")) return f; } };
+  assert.ok(runeAt("Sorcerer") < runeAt("Trickster") && runeAt("Trickster") < runeAt("Berserker"));
+  const hitAt = (h) => { const s = duel(h, "Monk", 1.5); for (let f = 0; f < 60; f++) { Spell.step(s, [{ ...idle, ax: 1, heavy: f === 0 }, { ...idle, ax: -1 }]); if (s.events.some((e) => e.type === "hit")) return f; } };
+  assert.ok(hitAt("Trickster") < hitAt("Knight"));
+});
+
+test("a knight's blow fills a posture bar faster than a trickster's, and a knight holds out longer", () => {
+  const left = (a, b) => { const s = duel(a, b, 1.5); for (let f = 0; f < 40; f++) Spell.step(s, [{ ...idle, ax: 1, heavy: f === 0 }, { ...idle, ax: -1 }]); return s.players[1].posture; };
+  assert.ok(left("Knight", "Monk") < left("Trickster", "Monk"));
+  assert.ok(left("Monk", "Knight") > left("Monk", "Sorcerer"));
+});
+
+test("a berserker hits harder when hurt, and a monk has longer to parry", () => {
+  const dealt = (hp) => { const s = duel("Berserker", "Monk", 1.5); s.players[0].hp = hp; for (let f = 0; f < 40; f++) Spell.step(s, [{ ...idle, ax: 1, heavy: f === 0 }, { ...idle, ax: -1 }]); return 100 - s.players[1].posture; };
+  assert.ok(dealt(10) > dealt(110) * 1.5);
+  const s = duel("Monk", "Knight", 6);
+  assert.ok(Spell.parryTime(s, s.players[0]) > Spell.parryTime(s, s.players[1]));
+});
+
+test("a fight between characters can be saved and replayed exactly", () => {
+  const play = (save) => { let s = duel("Trickster", "Berserker", 8); const a = Spell.makeBot("hard", 5), b = Spell.makeBot("hard", 6); for (let f = 0; f < 900; f++) { if (save && f === 400) s = JSON.parse(JSON.stringify(s)); Spell.step(s, [a(s, 0), b(s, 1)]); } return JSON.stringify(s); };
+  assert.equal(play(false), play(true));
+});

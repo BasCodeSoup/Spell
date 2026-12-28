@@ -1,10 +1,11 @@
-// Everything that moves: the two knights, their swords, the spells and what they leave behind.
-// Knights are modelled as simple round forms and shaded per pixel, so they can face any way.
+// Everything that moves: the fighters, their weapons, the spells and what they leave behind.
+// Fighters are modelled as simple round forms and shaded per pixel, so they can face any way.
 (function () {
   const Spell = window.Spell, { PPU, sprite, flat, hash, path } = Spell.Pixels;
   const { MOVES, BODY_R } = Spell, INK = Spell.Scene.INK, TAU = Math.PI * 2;
 
-  const KNIGHTS = [
+  // The two sides: red and blue. Cloth is always in the colour of the side.
+  const SIDES = [
     { // steel helm, long red plume running front to back
       cloth: ["#7d1a2e", "#b3283a", "#dc4540", "#f47a5c"], metal: ["#5d6379", "#8d95a8", "#c3cad4", "#f3f5f2"],
       plume: ["#8c1c30", "#d63a3c", "#ff7d5e"], trim: "#e8b84a", mark: "#fbeecb", fan: false, slash: "#ffd3c4", rim: "#d8433f",
@@ -14,6 +15,11 @@
       plume: ["#23479a", "#3f8ae6", "#9adcff"], trim: "#f0c65a", mark: "#f0c65a", fan: true, slash: "#c4e6ff", rim: "#2f6fd0",
     },
   ];
+  // A look is a side and a hero together: side + 2 * hero, in the order of Spell.HEROES.
+  const KNIGHTS = [0, 1, 2, 3, 4].flatMap((hero) => SIDES.map((c) => Object.assign({ hero }, c, hero ? { fan: false } : null)));
+  const SKIN = ["#a5603f", "#cf8a5c", "#efb886", "#ffd9ae"], WOOD = ["#4a2f26", "#7a4a2b", "#a86f3f", "#d09a5c"];
+  const DARK = ["#2d2440", "#3b3052", "#52446e", "#6d5d8c"];
+  const FUR = ["#3f2b2a", "#664436", "#8f6446", "#b98b62"], GINGER = ["#7c2f16", "#b34d1c", "#dc7a2c", "#f5a94e"], WHITE = ["#8f8ca0", "#c4c3cf", "#ecebea", "#ffffff"];
   // dark, main, light, spark
   const EL = {
     0: ["#4a4560", "#f6f0dc", "#b9b2c8", "#ffffff"],
@@ -41,9 +47,10 @@
   // step: 0 standing, 1 to 4 walking. Feet stand on the sprite's own spot.
   const knightKey = (who, dir, step) => `k${who}|${dir}|${step}`;
   function knight(who, dir, step) {
-    return sprite(knightKey(who, dir, step), 44, 46, (p) => {
+    return sprite(knightKey(who, dir, step), 44, 52, (p) => {
       const K = KNIGHTS[who], a = (dir / DIRS) * TAU, fx = Math.cos(a), fy = Math.sin(a);
       const swing = [0, 1, 0, -1, 0][step], bob = step === 2 || step === 4 ? -1 : 0;
+      if (K.hero) return other(p, K, a, fx, fy, swing, bob);
       for (const s of [-1, 1]) { // boots
         const x = -fy * 3 * s + fx * 2.6 * swing * s, y = 4 + fx * 1.2 * s + fy * 2 * swing * s;
         p.rect(Math.round(x) - 2, Math.round(y) - 3, 4, 5, K.metal[1]); p.rect(Math.round(x) - 2, Math.round(y), 4, 2, "#4a2f26");
@@ -85,16 +92,89 @@
       });
       feathers(true);
       p.outline(INK);
-    }, 22, 34);
+    }, 22, 40);
+  }
+
+  // The others share the way a knight stands and walks, and differ in body, head and outline.
+  function other(p, K, a, fx, fy, swing, bob) {
+    const SORCERER = 1, TRICKSTER = 2, MONK = 3, hero = K.hero, wild = hero > MONK;
+    const by = -3 + bob, hy = -13 + bob, r = hero === MONK ? 6.6 : 7;
+    const at = (d, e, k) => { // a spot on the head, or k times as far out, and whether it is on the near side
+      const gx = Math.cos(e) * Math.cos(a + d), gy = Math.cos(e) * Math.sin(a + d), up = Math.sin(e);
+      return [gx * r * k, hy + (gy * sT - up * cT) * r * k, gy * cT + up * sT];
+    };
+    const lit = (C) => (u, v) => C[v + u * 0.6 < -0.4 ? 3 : v > 0.45 ? 1 : 2];
+    // dots: [x, y, near, size, colours]; those behind the head are drawn before it
+    const dots = [], show = (near) => { for (const [x, y, z, q, C] of dots) if ((z > -0.05) === near) p.disc(x, y, q, lit(C)); };
+
+    if (hero === SORCERER) { // a robe down to the ground
+      p.each((x, y) => {
+        const k = (y + 4 - bob) / 10, w = 5.2 + k * 2.6 + (swing && k > 0.7 ? 0.6 : 0);
+        if (k < 0 || k > 1 || Math.abs(x) > w) return null;
+        return k > 0.84 ? K.trim : K.cloth[(x + 20 + swing) % 4 < 1 ? 0 : x < -2 ? 2 : 1];
+      });
+    } else for (const s of [-1, 1]) {
+      const x = -fy * 3 * s + fx * 2.6 * swing * s, y = 4 + fx * 1.2 * s + fy * 2 * swing * s;
+      p.rect(Math.round(x) - 2, Math.round(y) - 3, 4, 5, hero === MONK ? SKIN[1] : wild ? FUR[1] : hero === TRICKSTER ? K.cloth[s > 0 ? 0 : 2] : K.metal[1]);
+      p.rect(Math.round(x) - 2, Math.round(y), 4, 2, hero === TRICKSTER ? K.trim : "#4a2f26");
+    }
+    const wide = wild ? 7.4 : hero === TRICKSTER ? 5.4 : 5.9;
+    ball(p, 0, by, wide, 6.2, a, (d, e, l, u, v) => {
+      const side = Math.abs(d);
+      if (v > 0.42 && v < 0.64) return side < 0.25 ? K.trim : hero === MONK ? "#4a2f26" : "#5a3a28";
+      if (hero === SORCERER) return side < 0.16 ? K.trim : K.cloth[l];
+      if (hero === TRICKSTER) return d > 0 ? DARK[l] : K.cloth[l];
+      if (hero === MONK) return d > 0.35 && d < 2.6 && v < 0.35 ? SKIN[l] : side < 0.5 && v > -0.15 && v < 0.08 ? WOOD[1] : K.cloth[l];
+      if (v > 0.6) return FUR[l];
+      return Math.abs(d - v * 0.9) < 0.2 ? K.cloth[2] : Math.abs(d + v * 0.9) < 0.2 ? K.cloth[1] : SKIN[l]; // crossed straps on a bare chest
+    });
+    for (const s of [-1, 1]) {
+      const big = wild ? 3.6 : 2.3, C = wild ? FUR : hero === MONK ? (s > 0 ? SKIN : K.cloth) : hero === TRICKSTER ? (s > 0 ? DARK : K.cloth) : K.cloth;
+      p.disc(-fy * (wide - 0.1) * s, by - 2 + fx * 2.4 * s, big, lit(C));
+    }
+
+    if (hero === TRICKSTER) { // a fool's cap: three floppy points with bells
+      for (const [d, C] of [[1.45, DARK], [-1.45, K.cloth], [Math.PI, K.plume.concat(K.plume[2])]]) for (let j = 0; j <= 9; j++) {
+        const k = j / 9, [x, y, z] = at(d, 1.05 - k * 0.95, 0.95 + k * 1.0);
+        dots.push([x, y + k * k * 3, z, j === 9 ? 2.1 : 3.3 - k * 1.5, j === 9 ? ["#8a5a1c", "#e8b84a", "#ffd257", "#fff6c9"] : C]);
+      }
+    }
+    if (hero === MONK) for (const s of [-0.22, 0.22]) for (let j = 0; j < 6; j++) { const [x, y, z] = at(Math.PI + s, 0.2 - j * 0.09, 1.05 + j * 0.2); dots.push([x, y + j * 0.5, z, 1.3, K.cloth]); }
+    if (wild) for (const s of [-1, 1]) for (let j = 0; j <= 9; j++) { const k = j / 9, [x, y, z] = at((s * Math.PI) / 2, 0.35 + k * 0.62, 1 + Math.sin(k * 2.2) * 0.75); dots.push([x, y - k * k * 3, z + 0.02, 2.5 - k * 1.6, ["#8d7a5c", "#cbb88e", "#efe3bf", "#fffbe6"]]); }
+    if (wild) for (let j = -4; j <= 4; j++) { const [x, y, z] = at(Math.PI + j * 0.3, -0.35, 1.08); dots.push([x, y + 1, z, 2.4, GINGER]); }
+    show(false);
+    ball(p, 0, hy, r, r, a, (d, e, l) => {
+      const side = Math.abs(d), eye = side > 0.22 && side < 0.52 && e > -0.12 && e < 0.2;
+      if (hero === SORCERER) return eye ? INK : side < 1.05 && e < -0.12 ? WHITE[l] : side < 1.2 ? SKIN[l] : WHITE[Math.max(0, l - 1)];
+      if (hero === TRICKSTER) {
+        if (e > 0.32 || side > 1.25) return d > 0 ? DARK[l] : K.cloth[l];
+        return eye ? INK : e < -0.3 && e > -0.48 && side < 0.45 ? "#b3283a" : WHITE[Math.max(1, l)]; // a white mask that smiles
+      }
+      if (hero === MONK) return e > 0.24 && e < 0.52 ? K.cloth[Math.max(1, l)] : eye ? INK : SKIN[l];
+      if (e > 0.3) return e < 0.48 ? K.trim : K.cloth[l];
+      return eye ? INK : side < 1.1 && e > -0.2 ? SKIN[l] : GINGER[l];
+    });
+    show(true);
+    if (wild) for (let j = 0; j < 5; j++) { const [x, y, z] = at(0, -0.55, 1.05 + j * 0.09); if (z > -0.4) p.disc(x, y + j * 0.9, 3 - j * 0.45, lit(GINGER)); }
+    if (hero === SORCERER) {
+      const [bx, , bz] = at(0, -0.5, 1);
+      if (bz > -0.5) for (let j = 0; j < 6; j++) p.disc(bx * 0.8, hy + 3.4 + j * 1.2 + fy, 3.1 - j * 0.42, lit(WHITE)); // the beard
+      p.ellipse(0, hy - 2.6, 11, 6, (u, v) => K.cloth[u * 0.5 + v > 0.35 ? 0 : u * 0.6 + v < -0.3 ? 3 : 1]); // the brim
+      for (let j = 0; j <= 15; j++) { // the tall point, bent backwards
+        const k = j / 15, q = 6.4 * (1 - k) + 0.7, x = -fx * k * k * 7, y = hy - 4 - k * 14 - fy * k * k * 3;
+        p.ellipse(x, y, q, q * 0.62, (u, v) => (j > 1 && j < 4 ? K.trim : K.cloth[u < -0.35 ? 3 : u > 0.4 ? 0 : 2]));
+      }
+    }
+    p.outline(INK);
   }
 
   // The cape hangs behind and streams out when moving. (tx, ty) is where its end is, in pixels.
   function cape(who, tx, ty) {
     tx = Math.round(tx); ty = Math.round(ty);
     return sprite(`cape${who}|${tx}|${ty}`, 56, 56, (p) => {
-      const C = KNIGHTS[who].cloth, l = Math.hypot(tx, ty) || 1, nx = -ty / l, ny = tx / l;
+      const { hero } = KNIGHTS[who], C = KNIGHTS[who].cloth, narrow = hero === 2 ? 0.45 : 1, l = Math.hypot(tx, ty) || 1, nx = -ty / l, ny = tx / l;
       for (let i = 0; i <= 24; i++) {
-        const k = i / 24, w = 4.5 + k * 2.5, x = tx * k, y = ty * k;
+        const k = i / 24, w = (4.5 + k * 2.5) * narrow, x = tx * k, y = ty * k;
         for (let j = -w; j <= w; j += 0.5) {
           if (k > 0.86 && Math.floor((j + 20) / 2.5) % 2) continue; // ragged hem
           p.set(x + nx * j, y + ny * j * 0.8, C[Math.floor((j + 20) / 3) % 2 ? 1 : k < 0.25 ? 0 : 2]);
@@ -105,22 +185,46 @@
   }
 
   const SWORD_DIRS = 64;
-  function sword(ang) {
+  const STEEL = ["#8d9bb3", "#d5dfe8", "#ffffff"];
+  // What each hero holds; u runs along the weapon, v across it. All of them reach equally far.
+  const WEAPONS = [
+    (u, v, lit) => { // sword
+      const w = u > 17 ? Math.max(0.4, (21.5 - u) * 0.45) : 1.7;
+      if (u > 3 && u < 21.5 && Math.abs(v) <= w) return STEEL[lit < -0.5 ? 2 : lit < 0.6 ? 1 : 0];
+      if (u >= 1 && u <= 3 && Math.abs(v) < 4.2) return "#e8b84a";
+      if (u > -4 && u < 1 && Math.abs(v) < 1.2) return "#7a4a2b";
+      return Math.hypot(u + 4.5, v) < 1.6 ? "#e8b84a" : null;
+    },
+    (u, v, lit, K) => { // staff with a glowing stone
+      if (Math.hypot(u - 18, v) < 2.6) return lit < -0.6 ? "#ffffff" : K.slash;
+      if (u > 14 && u < 20 && Math.abs(Math.abs(v) - 3.2) < 0.9) return "#e8b84a";
+      return u > -9 && u < 16 && Math.abs(v) < 1.2 ? WOOD[lit < 0 ? 2 : 1] : null;
+    },
+    (u, v, lit) => { // curved blade
+      const c = v + ((u - 4) * (u - 4)) / 55 - 1.5, w = u > 15 ? Math.max(0.4, (21 - u) * 0.35) : 1.9;
+      if (u > 3 && u < 21 && Math.abs(c) <= w) return STEEL[c < -0.5 ? 2 : c < 0.6 ? 1 : 0];
+      if (u >= 1 && u <= 3 && Math.abs(v) < 3) return "#e8b84a";
+      return u > -4 && u < 1 && Math.abs(v) < 1.2 ? DARK[2] : null;
+    },
+    (u, v, lit) => { // long wooden staff with brass ends
+      if (u < -12 || u > 21.5 || Math.abs(v) > 1.4) return null;
+      return u < -9 || u > 18 ? (lit < 0 ? "#ffd257" : "#e8b84a") : u > -2 && u < 2 ? "#5a3a28" : WOOD[lit < 0 ? 3 : 2];
+    },
+    (u, v, lit) => { // axe with two blades
+      const h = Math.abs(v);
+      if (u > 11 && u < 21.5 && h > 1.3 && h < 7.5 && Math.abs(u - 16.2) < 1.8 + h * 0.42) return h > 6 ? STEEL[2] : STEEL[lit < 0 ? 1 : 0];
+      return u > -6 && u < 21 && h < 1.4 ? WOOD[lit < 0 ? 2 : 1] : null;
+    },
+  ];
+  function sword(ang, who) {
     const k = ((Math.round((ang / TAU) * SWORD_DIRS) % SWORD_DIRS) + SWORD_DIRS) % SWORD_DIRS;
-    return sprite("sword" + k, 56, 56, (p) => {
-      const a = (k / SWORD_DIRS) * TAU, c = Math.cos(a), s = Math.sin(a);
-      p.each((x, y) => {
-        const u = x * c + y * s, v = -x * s + y * c, w = u > 17 ? Math.max(0.4, (21.5 - u) * 0.45) : 1.7;
-        if (u > 3 && u < 21.5 && Math.abs(v) <= w) return v * (c > 0 ? 1 : -1) < -0.5 ? "#ffffff" : v * (c > 0 ? 1 : -1) < 0.6 ? "#d5dfe8" : "#8d9bb3";
-        if (u >= 1 && u <= 3 && Math.abs(v) < 4.2) return "#e8b84a";
-        if (u > -4 && u < 1 && Math.abs(v) < 1.2) return "#7a4a2b";
-        if (Math.hypot(u + 4.5, v) < 1.6) return "#e8b84a";
-        return null;
-      });
+    return sprite("sword" + who + "|" + k, 56, 56, (p) => {
+      const a = (k / SWORD_DIRS) * TAU, c = Math.cos(a), s = Math.sin(a), K = KNIGHTS[who];
+      p.each((x, y) => { const v = -x * s + y * c; return WEAPONS[K.hero](x * c + y * s, v, v * (c > 0 ? 1 : -1), K); });
       p.outline(INK);
     });
   }
-  const glove = (who) => sprite("glove" + who, 9, 9, (p) => { p.disc(0, 0, 2.2, (u, v) => KNIGHTS[who].metal[v < 0 ? 3 : 1]); p.outline(INK); });
+  const glove = (who) => sprite("glove" + who, 9, 9, (p) => { p.disc(0, 0, 2.2, (u, v) => [KNIGHTS[who].metal, KNIGHTS[who].cloth, DARK, SKIN, SKIN][KNIGHTS[who].hero][v < 0 ? 3 : 1]); p.outline(INK); });
   const shadow = (rx, ry) => sprite(`sh${rx}|${ry}`, rx * 2 + 1, ry * 2 + 1, (p) => p.ellipse(0, 0, rx + 0.3, ry + 0.3, "#26304a"));
 
   // ---- blows ----

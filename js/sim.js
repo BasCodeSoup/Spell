@@ -74,6 +74,43 @@
     spin: { shape: "spin", len: 1.25, wid: 0, su: 18, ac: 5, rec: 52, dmg: 2.5, pos: 36, stun: 46, kb: 15, kbLow: 22, step: 6, stop: 9, heavy: true },
   };
 
+  // What makes a fighter different, all of it plain numbers. Every player carries an own copy
+  // in `kit`, so weapons and armour can change it later without touching anything else.
+  const PLAIN = {
+    hp: 100, // full health
+    move: 1, // walking speed, multiplier
+    dash: 1, // dash length, multiplier
+    swing: 1, // time a blow takes, wind-up and after-lag; less is faster
+    blade: 1, // sword damage to health, multiplier
+    force: 1, // posture damage dealt with the sword, multiplier
+    frail: 1, // posture damage taken, multiplier
+    spell: 1, // spell damage, multiplier
+    rune: 1, // time a rune takes; less is faster
+    parry: 0, // extra frames in which a parry or a counter works
+    counter: 1, // strength of a counter, multiplier
+    rage: 0, // how much harder the sword hits when nearly dead, as a share
+  };
+  const HEROES = [
+    { name: "Knight", note: "Slow and sturdy. Swords break posture fast, spells are weak.", kit: { hp: 130, move: 0.86, frail: 0.7, force: 1.3, spell: 0.75 } },
+    { name: "Sorcerer", note: "Builds spells fast. Fragile, and gentle with a sword.", kit: { hp: 80, rune: 0.7, frail: 1.3, force: 0.75 } },
+    { name: "Trickster", note: "Runs, dashes far and strikes quickly, but each blow is light.", kit: { move: 1.15, dash: 1.3, swing: 0.85, hp: 95, frail: 1.3, force: 0.7 } },
+    { name: "Monk", note: "More time to parry, and counters that hurt. Plain blows are soft.", kit: { parry: 5, counter: 1.7, force: 0.85, blade: 0.8 } },
+    { name: "Berserker", note: "Hits harder the closer to death. Slower with runes, weaker spells.", kit: { hp: 110, rage: 1, rune: 1.12, spell: 0.9 } },
+  ];
+
+  // A move the way this fighter does it. Remembered, because it is asked for all the time.
+  const moved = {};
+  function moveOf(p) {
+    const m = MOVES[p.move], k = p.kit;
+    if (!m || (k.swing === 1 && k.parry === 0)) return m;
+    const key = p.move + "|" + k.swing + "|" + k.parry;
+    if (!moved[key]) moved[key] = Object.assign({}, m, { su: m.shape === "counter" ? m.su + k.parry : Math.round(m.su * k.swing), rec: Math.round(m.rec * k.swing) });
+    return moved[key];
+  }
+  const rage = (p) => 1 + p.kit.rage * (1 - Math.max(0, p.hp) / p.kit.hp);
+  const runeTime = (s, p) => Math.round(s.cfg.rune * p.kit.rune);
+  const parryTime = (s, p) => s.cfg.parry + p.kit.parry;
+
   // The four runes of a spell, in the order they are cast.
   const RUNES = [
     { name: "Origin", options: ["Caster", "Behind", "Clone", "Middle"] },
@@ -156,10 +193,12 @@
   const DECAY = 0.92; // knockback speed kept each frame
   const COUNTDOWN = 60;
 
-  function player(x, fx) {
+  function player(x, fx, hero) {
+    const kit = Object.assign({}, PLAIN, hero >= 0 ? HEROES[hero].kit : null);
     return {
+      hero, kit,
       x, y: 0, vx: 0, vy: 0, kx: 0, ky: 0, fx, fy: 0,
-      hp: 100, posture: 100 /* 100 is steady, 0 is broken; the bar on screen shows 100 minus this */, sinceHit: 999,
+      hp: kit.hp, posture: 100 /* 100 is steady, 0 is broken; the bar on screen shows 100 minus this */, sinceHit: 999,
       state: "free", t: 0, move: null, resolved: false, landed: -1, attackId: 0, side: 1,
       dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, sinceDash: 99, noAttack: 0,
       stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0, hold: 0, wait: 0,
@@ -168,13 +207,15 @@
     };
   }
 
+  // heroes: a number from HEROES for each player; without it both are plain fighters.
   function create(opts) {
     opts = opts || {};
+    const who = opts.heroes || [-1, -1];
     return {
       frame: 0, freeze: 0, phase: "ready", timer: COUNTDOWN, winner: -1,
       practice: !!opts.practice, arena: opts.arena || 0,
       cfg: Object.assign({}, DEFAULTS, opts.cfg),
-      players: [player(-5, 1), player(5, -1)],
+      players: [player(-5, 1, who[0]), player(5, -1, who[1])],
       spells: [], marks: [], nextId: 1,
       events: [],
     };
@@ -186,14 +227,14 @@
 
   // The frame of the current attack from which a dash can cut the after-lag short.
   function escapeFrame(s, p) {
-    const m = MOVES[p.move];
+    const m = moveOf(p);
     return m.su + m.ac + Math.round(recovery(s, m) * s.cfg.escape);
   }
 
   // Which part of an attack a player is in: "start", "active", "lag" or null.
   function stage(p) {
     if (p.state !== "attack") return null;
-    const m = MOVES[p.move];
+    const m = moveOf(p);
     return p.t < m.su ? "start" : p.t < m.su + m.ac ? "active" : "lag";
   }
 
@@ -238,7 +279,7 @@
     s.events.push({ type: "dash", who: i });
   }
 
-  const undecided = (p) => p.hold > 0 && stage(p) === "start" && !MOVES[p.move].heavy && MOVES[p.move].shape !== "counter";
+  const undecided = (p) => p.hold > 0 && stage(p) === "start" && !moveOf(p).heavy && moveOf(p).shape !== "counter";
 
   // Touch has one attack button. A press starts the light at once, so nothing waits for the
   // finger to lift; while it stays down the blow doesn't land, and after HOLD_FRAMES the same
@@ -260,7 +301,7 @@
   function think(s, p, i, inp) {
     const moving = inp.mx * inp.mx + inp.my * inp.my > 0.04;
     const wantAttack = p.buf === "light" || p.buf === "heavy";
-    const m = p.move && MOVES[p.move];
+    const m = p.move && moveOf(p);
 
     if (p.state === "fall") {
       if (p.t === FALL_FRAMES) climb(s, p, i);
@@ -274,7 +315,7 @@
         const heavy = p.buf === "heavy", chain = p.chain;
         startAttack(s, p, i, inp, heavy, false);
         p.chain = chain + 1;
-        if (heavy && MOVES[p.move].shape !== "counter") p.t = s.events[s.events.length - 1].t = COMBO_HEAD_START;
+        if (heavy && moveOf(p).shape !== "counter") p.t = s.events[s.events.length - 1].t = COMBO_HEAD_START;
         return;
       }
       if (p.t >= m.su + m.ac + recovery(s, m)) setState(p, "free");
@@ -290,7 +331,7 @@
         p.noAttack = p.lagDash ? LAG_DASH_LOCK : 0;
       }
     } else if (p.state === "parry") {
-      if (p.t >= s.cfg.parry + PARRY_LAG) setState(p, "free");
+      if (p.t >= parryTime(s, p) + PARRY_LAG) setState(p, "free");
     } else if (p.state === "stun") {
       if (p.t >= p.stun) {
         setState(p, "free");
@@ -298,7 +339,7 @@
         p.walled = false;
       }
     } else if (p.state === "rune") {
-      if (p.t >= s.cfg.rune) {
+      if (p.t >= runeTime(s, p)) {
         if (p.runes.length === 4) p.runes = []; // a fifth rune starts a new spell
         p.runes.push(p.rune);
         if (p.runes.length === 1) p.clone = p.rune === 3 ? { x: p.x, y: p.y } : null;
@@ -334,7 +375,7 @@
         startAttack(s, p, i, inp, p.buf === "heavy", p.sinceDash < 6);
       }
     } else if (p.state === "cast" && p.t < CAST_FRAMES) aim(p, inp, 1);
-    else if (stage(p) === "start" && p.t < MOVES[p.move].su * 0.6) {
+    else if (stage(p) === "start" && p.t < moveOf(p).su * 0.6) {
       aim(p, inp, 0.25); // a little tracking early in the wind-up
     }
   }
@@ -352,11 +393,11 @@
   function travel(s, p, i, inp) {
     let tx = 0, ty = 0, grip = 0.38;
     if (p.state === "free" || p.state === "rune" || p.state === "cast") {
-      const v = s.cfg.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW : 1);
+      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW : 1);
       tx = inp.mx * v;
       ty = inp.my * v;
     } else if (p.state === "attack") {
-      const m = MOVES[p.move], st = stage(p);
+      const m = moveOf(p), st = stage(p);
       if (m.shape === "counter") {
         if (p.t <= HOP_FRAMES) {
           tx = (-p.fx * m.hop * FPS) / HOP_FRAMES;
@@ -364,8 +405,8 @@
         }
         grip = 0.8;
       } else if (st === "start") {
-        tx = inp.mx * s.cfg.move * 0.3;
-        ty = inp.my * s.cfg.move * 0.3;
+        tx = inp.mx * s.cfg.move * p.kit.move * 0.3;
+        ty = inp.my * s.cfg.move * p.kit.move * 0.3;
       }
       if (m.shape !== "counter" && p.t >= m.su - 3 && st !== "lag" && !undecided(p)) { // the step forward waits until it is clear which blow it is
         const slide = m.off ? m.off * m.slide : 0;
@@ -374,8 +415,8 @@
         grip = 0.6;
       }
     } else if (p.state === "dash") {
-      tx = (p.dx * s.cfg.dash * FPS) / DASH_FRAMES;
-      ty = (p.dy * s.cfg.dash * FPS) / DASH_FRAMES;
+      tx = (p.dx * s.cfg.dash * p.kit.dash * FPS) / DASH_FRAMES;
+      ty = (p.dy * s.cfg.dash * p.kit.dash * FPS) / DASH_FRAMES;
       grip = 1;
     }
     p.vx += (tx - p.vx) * grip;
@@ -538,7 +579,7 @@
   const stay = (q) => (q.shape === 5 ? BALANCE[2][q.split - 1] : BALANCE[q.shape][q.path - 1])[1];
   const strength = (q) => (q.shape === 5 ? power(2, q.split) : power(q.shape, q.path));
   // The most a whole spell can do to one fighter; the shards of a star add up to it.
-  const spellDamage = (s, runes) => ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell;
+  const spellDamage = (s, runes, p) => (p ? p.kit.spell : 1) * ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell;
 
   function release(s, p, i) {
     const o = spellStart(s, i), [origin, shape, path, el] = p.runes, cast = s.nextId++;
@@ -717,7 +758,7 @@
     p.taken += share;
     const l = Math.sqrt(nx * nx + ny * ny);
     if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
-    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell, E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun); // being carried is long enough by itself
+    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell * s.players[q.who].kit.spell, E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun); // being carried is long enough by itself
     const kb = E.kb * (small ? 0.4 : q.shape === 4 ? 0.2 : 1);
     p.kx = nx * kb; p.ky = ny * kb;
     s.freeze = Math.max(s.freeze, Math.round((small ? 3 : 9) * s.cfg.hitstop));
@@ -805,7 +846,7 @@
   }
 
   function hurt(s, b, dmg, pos, stun) {
-    b.posture = Math.max(0, b.posture - pos);
+    b.posture = Math.max(0, b.posture - pos * b.kit.frail);
     b.hp = Math.max(s.practice ? 1 : 0, b.hp - dmg);
     b.sinceHit = 0;
     b.stun = Math.max(6, Math.round(stun * s.cfg.stun));
@@ -834,11 +875,11 @@
   }
 
   // A blow that lands now is parried, by standing still or by a counter.
-  const guards = (s, p) => (p.state === "parry" && p.t < s.cfg.parry) || (stage(p) === "start" && MOVES[p.move].shape === "counter");
+  const guards = (s, p) => (p.state === "parry" && p.t < parryTime(s, p)) || (stage(p) === "start" && moveOf(p).shape === "counter");
 
   // Does the hitbox of a's current move touch b's body?
   function touches(a, b) {
-    const m = MOVES[a.move], dx = b.x - a.x, dy = b.y - a.y;
+    const m = moveOf(a), dx = b.x - a.x, dy = b.y - a.y;
     if (m.shape === "counter") return false;
     if (m.shape === "spin") {
       const r = BODY_R + m.len + BODY_R;
@@ -854,14 +895,14 @@
   }
 
   function hit(s, a, b, ai) {
-    const m = MOVES[a.move], c = s.cfg, bi = 1 - ai;
+    const m = moveOf(a), c = s.cfg, bi = 1 - ai;
     a.landed = a.t;
-    const pos = m.pos * c.postureHit, low = 1 - Math.max(0, b.posture - pos) / 100;
+    const pos = m.pos * c.postureHit * a.kit.force * rage(a), low = 1 - Math.max(0, b.posture - pos * b.kit.frail) / 100;
     const scale = COMBO_STUN[Math.min(b.combo, COMBO_STUN.length - 1)];
     // Only a heavy that starts a combo gets the longer stun, so nobody is juggled on the wall.
     const opener = b.combo === 0;
     b.combo++;
-    hurt(s, b, m.dmg * c.damage, pos, m.heavy ? m.stun + (opener ? 20 * low : 0) : m.stun * scale);
+    hurt(s, b, m.dmg * c.damage * a.kit.blade * rage(a), pos, m.heavy ? m.stun + (opener ? 20 * low : 0) : m.stun * scale);
 
     let nx = a.fx, ny = a.fy;
     if (m.shape !== "stab") {
@@ -881,9 +922,9 @@
 
   // b caught a's blow at the very start of a counter: a takes the answer.
   function counter(s, a, b, ai) {
-    const m = MOVES[b.move], c = s.cfg, pos = m.pos * c.postureHit, low = 1 - Math.max(0, a.posture - pos) / 100;
+    const m = moveOf(b), c = s.cfg, pos = m.pos * c.postureHit * b.kit.counter * rage(b), low = 1 - Math.max(0, a.posture - pos * a.kit.frail) / 100;
     a.combo++;
-    hurt(s, a, m.dmg * c.damage, pos, m.stun);
+    hurt(s, a, m.dmg * c.damage * b.kit.counter * rage(b), pos, m.stun);
     let nx = a.x - b.x, ny = a.y - b.y;
     const d = Math.sqrt(nx * nx + ny * ny);
     if (d < 0.01) { nx = b.fx; ny = b.fy; } else { nx /= d; ny /= d; }
@@ -900,7 +941,7 @@
     for (let i = 0; i < 2; i++) {
       const a = P[i], b = P[1 - i];
       if (stage(a) !== "active" || gone(b)) continue;
-      if (MOVES[a.move].heavy && a.t === MOVES[a.move].su && breakBarriers(s, (m) => touches(a, m))) a.resolved = true;
+      if (moveOf(a).heavy && a.t === moveOf(a).su && breakBarriers(s, (m) => touches(a, m))) a.resolved = true;
       if (a.resolved || !(touches(a, b) || ((passes(b) || guards(s, b)) && touches(a, { x: b.ox, y: b.oy })))) continue;
       a.resolved = true;
       if (shielded(s, a, b)) {
@@ -958,7 +999,7 @@
 
     for (let i = 0; i < 2; i++) {
       const p = P[i];
-      if (undecided(p) && p.t === MOVES[p.move].su - 1) p.wait++;
+      if (undecided(p) && p.t === moveOf(p).su - 1) p.wait++;
       else p.t++;
       p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++; p.safe--;
       think(s, p, i, ins[i]);
@@ -972,7 +1013,7 @@
 
     for (const p of P) {
       if (p.sinceHit > REGEN_DELAY && p.posture < 100) p.posture = Math.min(100, p.posture + s.cfg.regen / FPS);
-      if (s.practice && p.sinceHit > REGEN_DELAY) p.hp = Math.min(100, p.hp + 1);
+      if (s.practice && p.sinceHit > REGEN_DELAY) p.hp = Math.min(p.kit.hp, p.hp + 1);
     }
     if (live && (P[0].hp <= 0 || P[1].hp <= 0)) {
       s.phase = "over";
@@ -983,5 +1024,5 @@
     return s;
   }
 
-  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
+  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, HEROES, moveOf, runeTime, parryTime, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

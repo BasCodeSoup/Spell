@@ -27,6 +27,11 @@
   }
   let level = store.get("level", "normal");
   let arena = Math.max(0, Spell.ARENAS.findIndex((A) => A.name === store.get("arena", "Meadow")));
+  const chosen = (key, d) => { // saved by name, -1 is a surprise
+    const n = store.get(key, d);
+    return Spell.HEROES.findIndex((h) => h.name === n);
+  };
+  let mine = chosen("hero", "Knight"), theirs = chosen("foe", "Random"), heroes = [0, 1];
   let muted = store.get("muted", false);
   let shown = ["", ""];
   let mode = "demo", s, prev, bots = [], wins = [0, 0], screen = "menu", acc = 0, last = 0, ghostHp = [100, 100];
@@ -41,26 +46,28 @@
     return out;
   }
 
-  function begin(m) {
+  function begin(m, again) {
     if (m !== mode) wins = [0, 0];
     mode = m;
-    s = Spell.create({ cfg, arena, practice: m === "practice" });
+    if (!again) heroes = [mine, theirs].map((k) => (k >= 0 ? k : Math.floor(Math.random() * Spell.HEROES.length)));
+    s = Spell.create({ cfg, arena, heroes, practice: m === "practice" });
     prev = s.players.map((p) => ({ x: p.x, y: p.y }));
     const seed = (Math.random() * 1e9) | 0;
     bots = m === "demo" ? [Spell.makeBot("normal", seed), Spell.makeBot("normal", seed + 1)] : m === "bot" ? [null, Spell.makeBot(level, seed)] : [];
-    ghostHp = [100, 100];
+    ghostHp = s.players.map((p) => p.hp);
     acc = 0;
     View.reset();
     Input.clear();
   }
 
-  function play(m) {
+  function play(m, again) {
     if (m === "two" && !Input.padCount()) return note(Input.padBlocked() ? "This page isn't allowed to read controllers." : "Two players needs a controller. Connect one and press any button on it.");
     Sound.unlock();
-    begin(m);
+    begin(m, again);
     shown = ["", ""];
-    $("nameA").textContent = m === "two" ? "Player 1" : "You";
-    $("nameB").textContent = m === "two" ? "Player 2" : m === "practice" ? "Dummy" : "Bot, " + level;
+    const [a, b] = heroes.map((k) => Spell.HEROES[k].name);
+    $("nameA").textContent = (m === "two" ? "P1: " : "You: ") + a;
+    $("nameB").textContent = (m === "two" ? "P2: " : m === "practice" ? "Dummy: " : "Bot: ") + b;
     show("play");
     document.activeElement && document.activeElement.blur();
     window.focus();
@@ -125,8 +132,8 @@
       const k = "AB"[i];
       if (p.state !== "stun") ghostHp[i] = Math.max(p.hp, ghostHp[i] - dt * 45);
       if (p.hp > ghostHp[i]) ghostHp[i] = p.hp;
-      $("hp" + k).style.transform = `scaleX(${p.hp / 100})`;
-      $("gh" + k).style.transform = `scaleX(${ghostHp[i] / 100})`;
+      $("hp" + k).style.transform = `scaleX(${p.hp / p.kit.hp})`;
+      $("gh" + k).style.transform = `scaleX(${ghostHp[i] / p.kit.hp})`;
       $("po" + k).style.transform = `scaleX(${1 - p.posture / 100})`;
       $("po" + k).classList.toggle("high", p.posture < 30);
       const w = String(wins[i]);
@@ -149,7 +156,7 @@
     $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? r.options[p.runes[k] - 1] : r.name}</b>`).join("");
     if (i === 0) runeButtons(n, casting);
     const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
-    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${p.runes[1] === 3 ? "up to " : ""}${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
+    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${p.runes[1] === 3 ? "up to " : ""}${Math.round(Spell.spellDamage(s, p.runes, p))} damage</span>`
       : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : ""}"><kbd>${keys[k]}</kbd> ${o}</span>`).join("");
   }
 
@@ -157,7 +164,7 @@
   function runeButtons(n, casting) {
     const ready = n === 4 && !casting;
     $("runes").classList.toggle("ready", ready);
-    if (ready) $("dmg").textContent = (s.players[0].runes[1] === 3 ? "up to " : "") + Math.round(Spell.spellDamage(s, s.players[0].runes)) + " damage";
+    if (ready) $("dmg").textContent = (s.players[0].runes[1] === 3 ? "up to " : "") + Math.round(Spell.spellDamage(s, s.players[0].runes, s.players[0])) + " damage";
     else for (const b of $("runes").querySelectorAll(".rune")) {
       const v = +b.dataset.do.split(" ")[1];
       b.textContent = Spell.RUNES[n % 4].options[v - 1];
@@ -166,6 +173,17 @@
   }
 
   function levels() { for (const b of document.querySelectorAll("[data-level]")) b.setAttribute("aria-pressed", b.dataset.level === level); }
+  // One row of characters for you and one for the opponent, with their picture on the button.
+  function characters() {
+    for (const [side, id, now] of [[0, "mine", mine], [1, "theirs", theirs]]) {
+      $(id).innerHTML = [...Spell.HEROES, { name: "Random" }].map((h, k) => `<button data-hero="${side} ${k < Spell.HEROES.length ? k : -1}" aria-pressed="${(k < Spell.HEROES.length ? k : -1) === now}"><canvas width="32" height="44"></canvas>${h.name}</button>`).join("");
+      $(id).querySelectorAll("canvas").forEach((c, k) => {
+        const g = c.getContext("2d");
+        if (k < Spell.HEROES.length) { const b = Spell.Art.knight(side + 2 * k, 8, 0); g.drawImage(b, 16 - b.ox, 38 - b.oy); } else { g.font = '34px "Jersey 20"'; g.textAlign = "center"; g.fillStyle = side ? "#27509f" : "#b3283a"; g.fillText("?", 16, 36); }
+      });
+      $(id + "-note").textContent = now < 0 ? "Someone else every fight." : Spell.HEROES[now].note;
+    }
+  }
   function arenas() {
     $("arenas").innerHTML = Spell.ARENAS.map((A, k) => `<button data-arena="${k}" aria-pressed="${k === arena}">${A.name}</button>`).join("");
     $("arena-note").textContent = Spell.ARENAS[arena].note;
@@ -191,12 +209,18 @@
       arena = +b.dataset.arena; store.set("arena", Spell.ARENAS[arena].name); begin("demo");
       arenas(); document.querySelector(`[data-arena="${arena}"]`).focus();
     }
+    if (b.dataset.hero) {
+      const [side, k] = b.dataset.hero.split(" ").map(Number), name = k < 0 ? "Random" : Spell.HEROES[k].name;
+      if (side) { theirs = k; store.set("foe", name); } else { mine = k; store.set("hero", name); }
+      begin("demo"); characters(); document.querySelector(`[data-hero="${b.dataset.hero}"]`).focus();
+    }
     if (b.dataset.play) play(b.dataset.play);
     if (b.classList.contains("mute")) { muted = !muted; store.set("muted", muted); sound(); b.blur(); }
   });
   $("pause").onclick = () => show("pause");
   $("resume").onclick = () => show(s.phase === "over" ? "over" : "play");
-  $("restart").onclick = $("again").onclick = () => play(mode);
+  $("restart").onclick = () => play(mode, true);
+  $("again").onclick = () => play(mode);
   $("quit").onclick = $("quit2").onclick = () => { note(""); show("menu"); };
   $("boxes").onchange = (e) => { View.view.hitboxes = e.target.checked; };
   $("reset").onclick = () => { cfg = Object.assign({}, Spell.DEFAULTS); Object.assign(s.cfg, cfg); store.set("tune", {}); sliders(); $("copied").textContent = "Back to the standard numbers."; };
@@ -217,7 +241,8 @@
   Input.attach($("stage"));
   Input.attachTouch($("touch"));
   Input.changed = () => { shown = ["", ""]; View.resize(); };
-  levels(); arenas(); sound(); sliders();
+  levels(); characters(); arenas(); sound(); sliders();
+  document.fonts && document.fonts.load('34px "Jersey 20"').then(characters, () => {}); // the question mark is drawn with it
   show("menu");
   Spell.debug = { get state() { return s; }, get screen() { return screen; } };
   requestAnimationFrame(frame);

@@ -58,9 +58,9 @@
       const me = s.players[i], foe = s.players[1 - i];
       // It cannot see into steam either: it keeps going for the last place it saw.
       if (s.freeze <= 0 && last && Spell.hidden(s, foe)) seen.push(last);
-      else if (s.freeze <= 0) seen.push(last = { x: foe.x, y: foe.y, state: foe.state, t: foe.t, move: foe.move, id: foe.attackId, stun: foe.stun, runes: foe.runes.length });
+      else if (s.freeze <= 0) seen.push(last = { x: foe.x, y: foe.y, state: foe.state, t: foe.t, move: foe.move, kit: foe.kit, id: foe.attackId, stun: foe.stun, runes: foe.runes.length });
       if (seen.length > L.delay + 1) seen.shift();
-      const o = seen[0] || foe;
+      const o = seen[0] || foe, magic = me.kit.spell / me.kit.rune; // more than 1: better off at a distance, casting
       const out = Object.assign({}, Spell.NO_INPUT);
       let dx = o.x - me.x, dy = o.y - me.y;
       const dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -90,7 +90,7 @@
       }
 
       if (me.state === "attack") {
-        const m = Spell.MOVES[me.move];
+        const m = Spell.moveOf(me);
         if (me.landed >= 0 && !m.heavy && comboed !== me.attackId) {
           comboed = me.attackId;
           if (rnd() < L.combo) return attack(foe.combo < 2 && rnd() < 0.4 ? "light" : "heavy", pick()), out;
@@ -127,12 +127,12 @@
       if (me.state !== "free") return out;
 
       // Defend against an attack it has noticed.
-      const om = o.state === "attack" && Spell.MOVES[o.move];
+      const om = o.state === "attack" && Spell.moveOf(o);
       const blocked = Spell.ARENAS[s.arena].solids.length > 0 && Spell.shielded(s, me, o);
       if (om && o.id !== judged && dist < 3.8 && !blocked) {
         judged = o.id;
         const how = rnd(), lands = om.su - (o.t + L.delay); // frames until it can hit
-        if (om.shape !== "counter" && lands > -2 && rnd() < L.defend) react = { how: how < 0.3 ? "parry" : how < 0.65 ? "counter" : "dash", n: Math.max(0, lands - 4) };
+        if (om.shape !== "counter" && lands > -2 && rnd() < L.defend) react = { how: how < 0.3 ? "parry" : how < (me.kit.counter > 1 ? 0.85 : 0.65) ? "counter" : "dash", n: Math.max(0, lands - 4) };
       }
       if (react) {
         if (react.n-- <= 0) {
@@ -162,7 +162,7 @@
         if (dist > 3.4 || o.state === "stun" || (om && left > 25)) { out.cast = true; return out; }
       } else if (safe && rest <= 0) {
         rest = L.rest;
-        if (rnd() < L.cast) {
+        if (rnd() < L.cast * Math.min(1.2, magic)) {
           const slot = me.runes.length;
           out.rune = slot === 0 && rnd() < 0.35 ? 2 : 1 + Math.floor(rnd() * 4);
           if (slot === 3 && rnd() < L.cast * 0.7) { // answer what is already on the floor
@@ -187,7 +187,7 @@
 
       if (--planT <= 0) {
         const k = rnd();
-        plan = k < 0.55 ? "close" : k < 0.85 ? "circle" : "back";
+        plan = k < (magic > 1.2 ? 0.4 : magic < 0.9 ? 0.65 : 0.55) ? "close" : k < 0.85 ? "circle" : "back";
         if ((me.posture < 35 && k > 0.35) || (!pressing && k > 0.6)) plan = "back";
         planT = 25 + rnd() * 50;
         if (rnd() < 0.5) strafe = -strafe;

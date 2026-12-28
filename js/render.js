@@ -22,6 +22,7 @@
   let bits = [], words = [], pollen = [], ghosts = [], cracks = [], blasts = [];
   const look = [fresh(), fresh()];
   const view = { hitboxes: false };
+  let skin = [0, 1]; // the look of each player: side + 2 * hero
   let padL = 0, padR = 0; // room beside the arena for thumbs, on a phone held sideways
 
   function fresh() { return { flash: 0, trailX: 0, trailY: 0, walk: 0, trail: 0, trailMove: null, ang: 0, tx: 0, ty: 0 }; }
@@ -168,13 +169,13 @@
   // Where the sword is: angle from the facing, how far the hand is out, and body lean.
   function pose(s, p, t) {
     const rest = { ang: 0.75, out: 0.38, lean: 0, spin: 0 };
-    if (p.state === "parry") return t < s.cfg.parry ? { ang: 1.75, out: 0.55, lean: 0, spin: 0 } : { ang: 1.2, out: 0.3, lean: -0.05, spin: 0 };
+    if (p.state === "parry") return t < Spell.parryTime(s, p) ? { ang: 1.75, out: 0.55, lean: 0, spin: 0 } : { ang: 1.2, out: 0.3, lean: -0.05, spin: 0 };
     if (p.state === "stun") return { ang: 2.1, out: 0.3, lean: -0.14, spin: 0 };
     if (p.state === "dash") return { ang: 2.5, out: 0.35, lean: 0.1, spin: 0 };
     if (p.state === "rune") return { ang: 1.45, out: 0.5, lean: 0, spin: 0 };
     if (p.state === "cast") return t < Spell.CAST_FRAMES ? { ang: 1.5, out: 0.2, lean: -0.1, spin: 0 } : { ang: 0, out: 0.8, lean: 0.15, spin: 0 };
     if (p.state !== "attack") return rest;
-    const m = MOVES[p.move], rec = Spell.recovery(s, m);
+    const m = Spell.moveOf(p), rec = Spell.recovery(s, m);
     const up = ease(clamp(t / (m.su * 0.75))), go = ease(clamp((t - m.su + 1) / (m.ac + 1))), back = clamp((t - m.su - m.ac - rec * s.cfg.escape) / (rec * (1 - s.cfg.escape) || 1));
     const mix = (a, b, k) => a + (b - a) * k;
     if (m.shape === "stab") {
@@ -221,7 +222,7 @@
   function under(s, i, x, y, gone) { // rune circle, clone and the warning where a spell will appear
     const p = s.players[i];
     if (p.clone) {
-      const q = p.clone, d = Art.dirOf(p.fx, p.fy), key = Art.knightKey(i, d, 0), body = Art.knight(i, d, 0);
+      const q = p.clone, d = Art.dirOf(p.fx, p.fy), key = Art.knightKey(skin[i], d, 0), body = Art.knight(skin[i], d, 0);
       put(Art.ring(11, KNIGHTS[i].slash), q.x, q.y);
       const edge = Art.flat(body, key, KNIGHTS[i].slash), px = 1 / PPU;
       put(edge, q.x - px, q.y); put(edge, q.x + px, q.y); put(edge, q.x, q.y - px); put(edge, q.x, q.y + px);
@@ -231,7 +232,7 @@
     }
     if (p.runes.length && !gone) put(Art.sigil(p.runes), x, y);
     if (p.state === "rune" && !gone) {
-      const n = 28, k = clamp(p.t / s.cfg.rune) * n;
+      const n = 28, k = clamp(p.t / Spell.runeTime(s, p)) * n;
       for (let j = 0; j < n; j++) {
         const a = -TAU / 4 + (j / n) * TAU, qx = x + Math.cos(a) * 1.85, qy = y + Math.sin(a) * 1.85;
         dot(qx - 0.1, qy - 0.1, 4, 4, "#2b2233");
@@ -268,7 +269,7 @@
     g.globalAlpha = 1 - clamp((k - 0.6) / 0.4);
     g.translate(Math.round((x + (p.ox - x) * go) * PPU) - left, Math.round((y + (p.oy - y) * go + k * k * 1.2) * PPU) - top);
     g.scale(size, size);
-    const body = Art.knight(i, dir, 0);
+    const body = Art.knight(skin[i], dir, 0);
     g.drawImage(body, -body.ox, -body.oy);
     g.restore();
   }
@@ -295,12 +296,12 @@
     const bx = x + fx * ps.lean - fy * lat, by = y + fy * ps.lean + fx * lat;
     const facing = Math.atan2(fy, fx), flip = ps.flip < 0 ? -1 : 1;
 
-    if (stage === "start" && MOVES[p.move].shape !== "counter") {
-      const k = clamp(t / MOVES[p.move].su);
+    if (stage === "start" && Spell.moveOf(p).shape !== "counter") {
+      const k = clamp(t / Spell.moveOf(p).su);
       g.globalAlpha = 0.25 + 0.4 * k;
       put(Art.warning(i, p.move, facing), x, y);
       g.globalAlpha = 1;
-      if (MOVES[p.move].heavy) put(Art.ring(Math.round((1.35 - 0.6 * k) * PPU), "#ffffff"), x, y);
+      if (Spell.moveOf(p).heavy) put(Art.ring(Math.round((1.35 - 0.6 * k) * PPU), "#ffffff"), x, y);
     }
     if (Spell.guards(s, p)) { put(Art.ring(13, "#8c5a16"), x, y, 1, 1); put(Art.ring(13, "#ffe06a"), x, y); put(Art.ring(11, "#fff6c9"), x, y); }
 
@@ -310,19 +311,20 @@
     const moving = p.state !== "stun" && Math.hypot(p.vx, p.vy) > 0.8;
     const step = moving ? 1 + (Math.floor(L.walk) % 4) : 0;
     const rock = stunned && !calm ? Math.round(Math.sin(s.frame * 0.35)) : 0;
-    const body = Art.knight(i, dir, step), bodyKey = Art.knightKey(i, dir, step);
+    const body = Art.knight(skin[i], dir, step), bodyKey = Art.knightKey(skin[i], dir, step);
     const flutter = calm ? 0 : Math.sin(s.frame * 0.13 + i * 2);
-    const cape = Art.cape(i, -cos * 8 - L.trailX * PPU * 1.15 + flutter, 8 - sin * 7 - L.trailY * PPU);
+    const cape = Art.cape(skin[i], -cos * 8 - L.trailX * PPU * 1.15 + flutter, 8 - sin * 7 - L.trailY * PPU);
 
     // the hand, chest high, and the blade
     const hx = ps.out * 1.05, hy = (0.42 * (1 - clamp(ps.out - 0.45))) * flip, blade = turn + ps.ang * flip;
     const handX = bx + cos * hx - sin * hy, handY = by + sin * hx + cos * hy, behind = handY < by - 0.12;
-    const hold = () => { const b = Art.sword(blade); put(b, handX, handY - 0.2, rock); put(Art.glove(i), handX, handY - 0.2, rock); };
+    const hold = () => { const b = Art.sword(blade, skin[i]); put(b, handX, handY - 0.2, rock); put(Art.glove(skin[i]), handX, handY - 0.2, rock); };
 
     if (behind) hold();
-    if (sin >= -0.1) put(cape, bx, by - 0.4, rock);
+    const caped = p.hero !== 3; // a monk owns no cape
+    if (caped && sin >= -0.1) put(cape, bx, by - 0.4, rock);
     put(body, bx, by, rock);
-    if (sin < -0.1) put(cape, bx, by - 0.35, rock);
+    if (caped && sin < -0.1) put(cape, bx, by - 0.35, rock);
     if (!behind) hold();
     if (L.flash > 0.25) { g.globalAlpha = Math.min(1, L.flash * 1.2); put(Art.flat(body, bodyKey, "#ffffff"), bx, by, rock); g.globalAlpha = 1; }
 
@@ -346,7 +348,7 @@
     screen.beginPath(); screen.arc(0, 0, BODY_R, 0, TAU); screen.stroke();
     const st = Spell.stage(p);
     if (st) {
-      const m = MOVES[p.move];
+      const m = Spell.moveOf(p);
       screen.rotate(Math.atan2(p.fy, p.fx));
       screen.strokeStyle = st === "active" ? "#ff2a2a" : st === "start" ? "#ffd23d" : "rgba(20,24,34,.5)";
       screen.beginPath();
@@ -361,6 +363,7 @@
   // prev holds last step's positions; a is how far we are towards the next step.
   function draw(s, prev, a, dt) {
     if (arena !== Spell.ARENAS[s.arena]) { arena = Spell.ARENAS[s.arena]; resize(); }
+    skin = s.players.map((p, i) => i + 2 * Math.max(0, p.hero));
     const f = Math.min(3, dt * 60), stopped = s.freeze > 0;
     let sx = 0, sy = 0;
     if (!calm) {
@@ -387,7 +390,7 @@
         L.trailX += (vx * cap - L.trailX) * k; L.trailY += (vy * cap - L.trailY) * k;
         L.trail = Math.max(0, L.trail - 0.085 * f);
         L.walk += (sp / 60) * f * 1.7;
-        if (p.state === "dash" || (p.state === "attack" && MOVES[p.move].shape === "counter" && p.t < 9) || Math.hypot(p.kx, p.ky) > 11) ghosts.push({ i, d: Art.dirOf(p.fx, p.fy), x: pos[i].x, y: pos[i].y, life: 1 });
+        if (p.state === "dash" || (p.state === "attack" && Spell.moveOf(p).shape === "counter" && p.t < 9) || Math.hypot(p.kx, p.ky) > 11) ghosts.push({ i, d: Art.dirOf(p.fx, p.fy), x: pos[i].x, y: pos[i].y, life: 1 });
       }
       if (Spell.stage(p) === "active") Object.assign(L, { trail: 1, trailMove: p.move, ang: Math.atan2(p.fy, p.fx), tx: pos[i].x, ty: pos[i].y });
     });
@@ -402,7 +405,7 @@
     marks(s);
     s.players.forEach((p, i) => under(s, i, pos[i].x, pos[i].y, gone[i]));
     for (const q of ghosts) {
-      if (!gone[q.i]) { g.globalAlpha = q.life * 0.4; put(Art.flat(Art.knight(q.i, q.d, 0), Art.knightKey(q.i, q.d, 0), KNIGHTS[q.i].slash), q.x, q.y); }
+      if (!gone[q.i]) { g.globalAlpha = q.life * 0.4; put(Art.flat(Art.knight(skin[q.i], q.d, 0), Art.knightKey(skin[q.i], q.d, 0), KNIGHTS[q.i].slash), q.x, q.y); }
       if (!stopped) q.life -= 0.11 * f;
     }
     g.globalAlpha = 1;

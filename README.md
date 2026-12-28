@@ -13,3 +13,4 @@ To run it yourself, open `index.html` in a browser; there is no build step.
 - Spell balance: `node tests/balance.mjs` casts every shape on every path at moving targets; the numbers it leads to are in `BALANCE` in `js/sim.js`
 - Spells live in `js/sim.js` too: `RUNES`, `SHAPES`, `ELEMENTS`. Marks left on the floor are in `state.marks`; `affect` and `react` hold the element reactions.
 - Arenas are the `ARENAS` table in `js/sim.js`: with or without an edge, pillars and walls, holes and fire grates. The menu lists whatever is in the table; `js/scene.js` paints the ground by arena name.
+- Characters are the `HEROES` table in `js/sim.js`: only numbers, copied into `kit` on each player. Their looks are in `js/sprites.js`, in the same order.
