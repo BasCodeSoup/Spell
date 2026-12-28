@@ -10,7 +10,7 @@
   const STONE = ["#5c5a6b", "#7f7d8c", "#a3a1a9", "#c6c3c0", "#dedbd2"];
   const WALL = 13, RISE = 7; // thickness and height of the wall, in pixels
 
-  function crown(p, cx, cy, r, seed, dots) { // a round head of leaves, lit from the top left
+  function crown(p, cx, cy, r, seed, dots, C) { // a round head of leaves, lit from the top left
     const n = 9;
     p.each((x, y) => {
       const dx = x - cx, dy = y - cy, a = Math.atan2(dy, dx), d = Math.hypot(dx, dy);
@@ -19,7 +19,7 @@
       const lx = Math.floor((x + (Math.floor(y / 3) % 2) * 2) / 4), ly = Math.floor(y / 3);
       let v = 0.52 - (dx * 0.45 + dy * 0.62) / r + (hash(lx + seed * 7, ly) - 0.5) * 0.55 - (d / r) * 0.12;
       if (y % 3 === 0 && hash(x, ly + seed) < 0.35) v -= 0.25; // little shadows under the leaves
-      return LEAF[Math.max(0, Math.min(4, Math.floor(v * 4.2)))];
+      return (C || LEAF)[Math.max(0, Math.min(4, Math.floor(v * 4.2)))];
     });
     if (dots) for (let i = 0; i < 9; i++) {
       const a = hash(i, seed) * TAU, d = Math.sqrt(hash(seed, i)) * r * 0.75, x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
@@ -33,12 +33,12 @@
     p.outline(INK);
   }, r + 5, r * 2 + 14);
   const bush = (seed, r) => sprite(`bush${seed}|${r}`, r * 2 + 6, r * 2 + 6, (p) => { crown(p, 0, 0, r, seed, seed % 2 ? "#f2a7c3" : null); p.outline(INK); });
-  const rock = (seed, r) => sprite(`rock${seed}|${r}`, r * 2 + 8, r * 2 + 8, (p) => {
+  const rock = (seed, r, C) => sprite(`rock${seed}|${r}|${C ? C[2] : ""}`, r * 2 + 8, r * 2 + 8, (p) => {
     p.each((x, y) => {
       const a = Math.atan2(y, x), k = Math.round(a / (TAU / 7)), edge = r * (0.82 + 0.2 * hash(k + 9, seed)), yy = y * 1.2;
       if (Math.hypot(x, yy) > edge) return null;
       const v = 0.55 - (x * 0.35 + y * 0.75) / r + (hash(k, seed) - 0.5) * 0.25;
-      return ["#6d5648", "#947459", "#b8956f", "#d7b98d", "#ead6ac"][Math.max(0, Math.min(4, Math.floor(v * 4.4)))];
+      return (C || ["#6d5648", "#947459", "#b8956f", "#d7b98d", "#ead6ac"])[Math.max(0, Math.min(4, Math.floor(v * 4.4)))];
     });
     p.outline(INK);
   });
@@ -269,5 +269,5 @@
     return cv;
   }
 
-  Spell.Scene = { paint, solid, grate, torches, INK, tree, bush, rock, tent, barrel, crate, hay, flower, tuft, STONE, LEAF, GRASS, DIRT };
+  Spell.Scene = { crown, paint, solid, grate, torches, INK, tree, bush, rock, tent, barrel, crate, hay, flower, tuft, STONE, LEAF, GRASS, DIRT };
 })();

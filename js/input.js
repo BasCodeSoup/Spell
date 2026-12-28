@@ -21,7 +21,7 @@
   addEventListener("keydown", (e) => {
     if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!Input.playing) return;
-    if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit2", "Digit3", "Digit4", "KeyF", "KeyE", "KeyQ", "Tab", "KeyI"].includes(e.code)) e.preventDefault();
+    if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit2", "Digit3", "Digit4", "KeyF", "KeyE", "KeyQ", "Tab", "KeyI", "KeyM"].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     use("keys");
     keys.add(e.code); // physical keys, so WASD sits in the same place on every layout
@@ -29,6 +29,7 @@
     if (e.code === "KeyF") pressed.cast = true;
     if (e.code === "KeyE") pressed.use = true;
     if (e.code === "KeyQ") pressed.drink = true;
+    if (e.code === "KeyM") pressed.map = true;
     if (e.code === "Tab" || e.code === "KeyI") pressed.sheet = true;
     if (/^Digit[1-4]$/.test(e.code)) pressed.rune = +e.code[5];
   });
@@ -163,7 +164,7 @@
     else {
       out.dodge = hit(0); out.cast = hit(1); out.light = hit(2); out.heavy = hit(3);
     }
-    out.use = hit(5); out.drink = hit(7); out.sheet = hit(8);
+    out.use = hit(5); out.drink = hit(7); out.sheet = hit(8); out.map = hit(12);
     if (now.some(Boolean) || out.mx || out.my || ax || ay) use("pad");
     return out;
   }

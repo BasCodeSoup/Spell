@@ -1,7 +1,7 @@
 // The adventure: maps, monsters, gear, runes and growth. Like sim.js it draws nothing and touches
 // no devices, so it can be tested without a browser. Fights run on the rules in sim.js.
 //
-// To add to it later: a monster is a row in MONSTERS, gear a row in GEAR, a findable rune an entry
+// The province and its zones are in province.js. To add to it: a monster is a row in MONSTERS, gear a row in GEAR, a findable rune an entry
 // in a loot list, a place a function in MAPS. Saves keep names, never positions in these tables.
 (function (root) {
   const Spell = root.Spell;
@@ -62,19 +62,20 @@
     const runes = [0, 1, 2, 3].map(() => [null, null, null, null]);
     runes[0][0] = makeRune(0, 1); runes[1][0] = makeRune(1, 1); runes[2][0] = makeRune(2, 1); runes[3][1] = makeRune(3, 2);
     return {
-      v: 1, level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
+      v: 2, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
       gear: { weapon: { base: "sword", level: 0, q: 0, s: {} }, head: null, body: null, feet: null, ring: null },
       runes, bag: [], store: [], opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
     };
   }
   // A save from this or an older version, made whole; anything unreadable gives nothing.
   function readSave(d) {
-    if (!d || typeof d !== "object" || d.v !== 1 || !d.stats || !Array.isArray(d.runes)) return null;
+    if (!d || typeof d !== "object" || (d.v !== 1 && d.v !== 2) || !d.stats || !Array.isArray(d.runes)) return null;
     const H = Object.assign(newHero(), d);
+    if (d.v === 1) { H.v = 2; if (H.map === "world") { H.x += HX; H.y += HY; } }
     const ok = (it) => it && (it.rune ? Spell.RUNES[it.rune[0]] : GEAR[it.base]);
     H.bag = H.bag.filter(ok); H.store = H.store.filter(ok);
     for (const k in H.gear) if (!ok(H.gear[k])) H.gear[k] = null;
-    if (!MAPS[H.map]) Object.assign(H, { map: "home", x: 6, y: 6.5 });
+    if (!MAPS[H.map] || H.map === "heart") Object.assign(H, { map: "home", x: 6, y: 6.5 });
     return H;
   }
   function sum(H) {
@@ -103,12 +104,14 @@
     knight: { name: "Grave knight", level: 9, xp: 180, look: "grave", kit: { hp: 190, move: 0.68, swing: 1.4, blade: 2.3, force: 1.3, frail: 0.45 }, plans: { stab: 3, side: 3, heavyStab: 2, heavySwing: 2, swing: 2 }, pause: 48, sight: 8, gear: 1, rune: 0.5, parry: 0.3, boss: true },
   };
   const FOUND = [[1, 2], [1, 3], [2, 2], [3, 1], [3, 4], [0, 2]]; // runes this part of the world holds: [which, option]
+  const FAR = [[0, 3], [0, 4], [1, 4], [2, 3], [2, 4], [3, 3]]; // and these the zones beyond, level 10 and up
   const RANGE = { stab: 3.1, heavyStab: 3.1, swing: 1.75, heavySwing: 1.8, side: 1.8, spin: 2 };
 
   // ---- maps ----
   // kind says what stands on a tile, ground what it is made of. See worldart.js for how they look.
+  const HX = 150, HY = 128; // where the old corner of the map lies in the province
   const TREE = 1, ROCK = 2, HOUSE = 3, FENCE = 4, WATER = 5, PROP = 6, WALL = 7, RUIN = 8;
-  const GRASS = 0, DIRT = 1, COBBLE = 2, WOOD = 3, CAVE = 4;
+  const GRASS = 0, DIRT = 1, COBBLE = 2, WOOD = 3, CAVE = 4, SAND = 5, MUD = 6, ASH = 7, MOOR = 8, NEEDLES = 9, MEADOW = 10;
   const hash = (x, y) => { let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
   function noise(x, y) {
     const i = Math.floor(x), j = Math.floor(y), f = (t) => t * t * (3 - 2 * t), u = f(x - i), v = f(y - j);
@@ -117,31 +120,36 @@
   }
   class Land {
     constructor(id, name, w, h, ground, kind) {
-      Object.assign(this, { id, name, w, h, ground: new Uint8Array(w * h).fill(ground), kind: new Uint8Array(w * h).fill(kind), props: [], things: [], portals: [], spawns: [], places: [], houses: [], dark: false, safe: null });
+      Object.assign(this, { id, name, w, h, ground: new Uint8Array(w * h).fill(ground), kind: new Uint8Array(w * h).fill(kind), props: [], things: [], portals: [], spawns: [], places: [], houses: [], dark: false, safe: null, ox: 0, oy: 0 });
     }
-    set(x, y, kind, ground) { if (x < 0 || y < 0 || x >= this.w || y >= this.h) return; const i = y * this.w + x; if (kind !== null) this.kind[i] = kind; if (ground !== undefined && ground !== null) this.ground[i] = ground; }
+    // Everything is placed from (ox, oy), so a camp can be drawn anywhere.
+    get(x, y) { x += this.ox; y += this.oy; return x < 0 || y < 0 || x >= this.w || y >= this.h ? -1 : this.kind[y * this.w + x]; }
+    set(x, y, kind, ground) { x += this.ox; y += this.oy; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return; const i = y * this.w + x; if (kind !== null) this.kind[i] = kind; if (ground !== undefined && ground !== null) this.ground[i] = ground; }
     rect(x, y, w, h, kind, ground) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, kind, ground); }
-    blob(cx, cy, rx, ry, kind, ground) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) { const a = (x + 0.5 - cx) / rx, b = (y + 0.5 - cy) / ry; if (a * a + b * b < 0.8 + noise(x / 3, y / 3) * 0.45) this.set(x, y, kind, ground); } }
+    blob(cx, cy, rx, ry, kind, ground) { for (let y = Math.floor(cy - ry * 1.2); y <= cy + ry * 1.2; y++) for (let x = Math.floor(cx - rx * 1.2); x <= cx + rx * 1.2; x++) { const a = (x + 0.5 - cx) / rx, b = (y + 0.5 - cy) / ry; if (a * a + b * b < 0.8 + noise(x / 3, y / 3) * 0.45) this.set(x, y, kind, ground); } }
     // A way of the given width along points, clearing what stands there.
     way(points, wide, ground) {
       for (let k = 1; k < points.length; k++) {
         const [x0, y0] = points[k - 1], [x1, y1] = points[k], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2);
-        for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n; for (let j = 0; j < this.h; j++) if (Math.abs(j + 0.5 - y) < wide + 1) for (let u = Math.max(0, Math.floor(x - wide - 1)); u < x + wide + 1; u++) { const d = Math.hypot(u + 0.5 - x, j + 0.5 - y); if (d < wide) this.set(u, j, 0, ground); else if (d < wide + 1 && ground !== CAVE && this.kind[j * this.w + u] === TREE) this.set(u, j, 0); } }
+        for (let i = 0; i <= n; i++) {
+          const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+          for (let j = Math.floor(y - wide - 1); j < y + wide + 1; j++) for (let u = Math.floor(x - wide - 1); u < x + wide + 1; u++) {
+            const d = Math.hypot(u + 0.5 - x, j + 0.5 - y), k = this.get(u, j);
+            if (d < wide) this.set(u, j, 0, k === WATER ? WOOD : ground); // a bridge
+            else if (d < wide + 1 && ground !== CAVE && k === TREE) this.set(u, j, 0);
+          }
+        }
       }
     }
-    prop(type, x, y) { this.props.push({ type, x: x + 0.5, y: y + 0.5 }); this.set(x, y, PROP); }
-    thing(type, x, y, more) { this.things.push(Object.assign({ type, x: x + 0.5, y: y + 0.5 }, more)); this.set(x, y, PROP); }
-    house(x, y, w, h, roof, door) { this.houses.push({ x, y, w, h, roof, door }); this.rect(x, y, w, h, HOUSE); }
-    pack(type, list) { for (const [x, y] of list) this.spawns.push({ type, x: x + 0.5, y: y + 0.5 }); }
+    prop(type, x, y) { this.props.push({ type, x: x + 0.5 + this.ox, y: y + 0.5 + this.oy }); this.set(x, y, PROP); }
+    thing(type, x, y, more) { this.things.push(Object.assign({ type, x: x + 0.5 + this.ox, y: y + 0.5 + this.oy }, more)); this.set(x, y, PROP); }
+    house(x, y, w, h, roof, door) { this.houses.push({ x: x + this.ox, y: y + this.oy, w, h, roof, door }); this.rect(x, y, w, h, HOUSE); }
+    pack(type, list) { for (const [x, y] of list) this.spawns.push({ type, x: x + 0.5 + this.ox, y: y + 0.5 + this.oy }); }
   }
 
   const MAPS = {
-    world() {
-      const L = new Land("world", "The Wilds", 96, 64, GRASS, 0);
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
-        const edge = Math.min(x, y, 95 - x, 63 - y), n = noise(x / 6 + 9, y / 6) * 0.7 + noise(x / 2.5, y / 2.5 + 40) * 0.3;
-        if (edge < 3 || n > 0.53 + Math.min(0.06, edge * 0.004) || hash(x * 7, y * 3) < 0.035) L.set(x, y, TREE);
-      }
+    // The land around the town, as part of the province in province.js.
+    heart(L) {
       // hills in the south-east, with the cave in them
       L.blob(70, 56, 13, 7, ROCK); L.blob(82, 54, 9, 8, ROCK); L.blob(40, 46, 5, 3.4, WATER); L.blob(70, 23, 3.4, 2.4, WATER);
       // clearings
@@ -161,8 +169,9 @@
       L.thing("well", 18, 34); L.thing("elder", 20, 36);
       L.thing("sign", 32, 32, { text: ["East: the orc camp. North: the old graveyard. South: a cave nobody comes back from."] });
       for (const [t, x, y] of [["barrel", 16, 30], ["barrel", 9, 30], ["crate", 27, 30], ["hay", 27, 41], ["hay", 16, 42], ["crate", 20, 42], ["barrel", 28, 37]]) L.prop(t, x, y);
-      L.portals.push({ x: 13, y: 31.35, to: "home", tx: 6, ty: 6.6 }, { x: 66.5, y: 49.3, to: "cave", tx: 8.5, ty: 37.2 });
-      L.mouth = { x: 66.5, y: 50 };
+      L.portals.push({ x: 13 + HX, y: 31.35 + HY, to: "home", tx: 6, ty: 6.6 }, { x: 66.5 + HX, y: 49.3 + HY, to: "cave", tx: 8.5, ty: 37.2 });
+      L.mouth = { x: 66.5 + HX, y: 50 + HY };
+      L.thing("waystone", 24, 37, { id: "town" });
       // the graveyard
       for (const [x, y, w, h] of [[48, 6, 5, 1], [48, 7, 1, 4], [60, 6, 5, 1], [64, 7, 1, 3], [48, 14, 3, 1], [62, 14, 3, 1]]) L.rect(x, y, w, h, RUIN);
       for (const [x, y] of [[51, 9], [54, 8], [59, 8], [62, 10], [52, 12], [60, 13]]) L.prop("grave", x, y);
@@ -176,17 +185,16 @@
       L.pack("orc", [[79, 29], [85, 34], [84, 27]]); L.pack("brute", [[88, 30]]);
       // the hidden glade and the pond
       L.thing("chest", 38, 7, { id: "glade", loot: { runes: [[0, 2]], gear: ["ring"], level: 2 } });
-      L.pack("skeleton", [[40, 35], [46, 38], [44, 30], [41, 21], [54, 25], [37, 10], [62, 41], [66, 44], [30, 14]]);
-      L.pack("orc", [[66, 33], [72, 30], [61, 46]]);
-      L.places = [["Town", 6, 23, 32, 46], ["Old graveyard", 45, 4, 68, 18], ["Orc camp", 74, 21, 95, 39], ["Hidden glade", 33, 4, 43, 12]];
-      L.safe = [6, 23, 32, 46];
-      return L;
+      L.pack("skeleton", [[40, 35], [46, 38], [54, 25], [37, 10], [63, 44]]);
+      L.pack("orc", [[71, 31]]);
+      L.places = [["Town", 6, 23, 32, 46], ["Old graveyard", 45, 4, 68, 18], ["Orc camp", 74, 21, 95, 39], ["Hidden glade", 33, 4, 43, 12]].map(([n, a, b, c, d]) => [n, a + HX, b + HY, c + HX, d + HY]);
+      L.safe = [6 + HX, 23 + HY, 32 + HX, 46 + HY];
     },
     home() {
       const L = new Land("home", "Home", 12, 10, WOOD, 0);
       L.rect(0, 0, 12, 2, WALL); L.rect(0, 0, 1, 10, WALL); L.rect(11, 0, 1, 10, WALL); L.rect(0, 8, 12, 2, WALL); L.rect(5, 8, 2, 1, 0);
       L.thing("bed", 2, 3); L.set(2, 4, PROP); L.thing("storage", 8, 2); L.prop("table", 8, 5); L.prop("barrel", 10, 2); L.prop("crate", 1, 7);
-      L.portals.push({ x: 6, y: 8.3, to: "world", tx: 13, ty: 32.6 });
+      L.portals.push({ x: 6, y: 8.3, to: "world", tx: 13 + HX, ty: 32.6 + HY });
       L.safe = [0, 0, 12, 10];
       return L;
     },
@@ -196,7 +204,7 @@
       for (const [x, y, rx, ry] of [[8.5, 35, 4.5, 4], [23, 34, 6, 4.5], [41, 35, 7, 4.5], [22, 20, 6.5, 5], [8, 19, 4, 4], [40, 20, 6.5, 5], [50, 8, 7, 5], [24, 7, 5, 3.5]]) L.blob(x, y, rx, ry, 0);
       L.way([[8.5, 35], [23, 34], [41, 35]], 1.6, CAVE); L.way([[23, 34], [22, 20], [40, 20], [42, 28], [41, 35]], 1.5, CAVE);
       L.way([[22, 20], [8, 19]], 1.3, CAVE); L.way([[22, 20], [24, 7]], 1.2, CAVE); L.way([[40, 20], [49, 15], [50, 8]], 1.5, CAVE);
-      L.rect(7, 38, 3, 2, 0); L.portals.push({ x: 8.5, y: 39.4, to: "world", tx: 66.5, ty: 47.6 });
+      L.rect(7, 38, 3, 2, 0); L.portals.push({ x: 8.5, y: 39.4, to: "world", tx: 66.5 + HX, ty: 47.6 + HY });
       L.pack("skeleton", [[21, 33], [25, 35], [39, 34], [43, 36], [19, 20], [24, 21], [42, 33], [23, 9]]);
       L.pack("guard", [[23, 18], [38, 20], [43, 20], [9, 18], [25, 6]]); L.pack("knight", [[50, 7]]);
       L.thing("chest", 6, 18, { id: "cave-west", loot: { runes: [[2, 2]], gear: ["hood"], level: 4 } });
@@ -215,7 +223,7 @@
   }
 
   // ---- playing ----
-  const NEAR = 20, RESPAWN = 75 * 60, FLASKS = 3;
+  const NEAR = 20, RESPAWN = 240 * 60, FLASKS = 3;
 
   function create(H, rnd) {
     const a = { H, rnd: rnd || Math.random, s: null, mobs: [], drops: [], field: null, map: null, news: [], over: 0, inside: false };
@@ -238,7 +246,7 @@
       Object.assign(q.kit, T.kit);
       Object.assign(q, { y: w.y, hp: T.kit.hp, off: true });
       s.players.push(q);
-      a.mobs.push({ type: w.type, home: w, awake: false, dead: 0, cd: 60, plan: null, side: 1, lost: 0, seen: -1 });
+      a.mobs.push({ type: w.type, home: w, awake: false, dead: 0, cd: 60, plan: null, side: 1, lost: 0, seen: -1, cast: 40 });
     }
     a.drops = []; a.field = null;
     a.s = s;
@@ -267,7 +275,26 @@
     return H;
   }
   const inBox = (b, x, y) => b && x >= b[0] && y >= b[1] && x < b[2] && y < b[3];
-  function placeName(a) { const p = a.s.players[0], q = a.map.places.find(([, ...b]) => inBox(b, p.x, p.y)); return q ? q[0] : a.map.name; }
+  function placeName(a) { const p = a.s.players[0], q = a.map.places.find(([, ...b]) => inBox(b, p.x, p.y)); return q ? q[0] : a.map.zone ? zoneAt(a).name : a.map.name; }
+  const zoneAt = (a) => { const p = a.s.players[0]; return a.map.zones[a.map.zone[Math.floor(p.y) * a.map.w + Math.floor(p.x)]]; };
+  // What has been seen of the province, in squares of 8 tiles, kept as a row of 0 and 1.
+  const CELL = 8;
+  function explore(a) {
+    if (!a.map.zone) return;
+    const w = Math.ceil(a.map.w / CELL), n = w * Math.ceil(a.map.h / CELL), p = a.s.players[0], cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
+    if (a.H.seen.length !== n) a.H.seen = "0".repeat(n);
+    let s = a.H.seen;
+    for (let y = Math.max(0, cy - 1); y <= cy + 1; y++) for (let x = Math.max(0, cx - 2); x <= Math.min(w - 1, cx + 2); x++) { const i = y * w + x; if (i < n && s[i] === "0") s = s.slice(0, i) + "1" + s.slice(i + 1); }
+    a.H.seen = s;
+    const z = zoneAt(a);
+    if (z !== a.zone) { if (a.zone !== undefined || z.level) a.s.events.push({ type: "zone", zone: z }); a.zone = z; }
+  }
+  function travel(a, id) { // from one waystone to another
+    const t = a.map.things.find((q) => q.type === "waystone" && q.id === id);
+    if (!t || !a.H.ways[id]) return false;
+    enter(a, a.map.id, t.x, t.y + 1.3);
+    return true;
+  }
 
   // Which monsters take part: alive and near. The dead come back once you are well away.
   function near(a) {
@@ -290,16 +317,17 @@
   }
 
   // Steps to the adventurer for every tile around, so monsters walk around corners.
+  const FIELD = 57, HALF = 28;
   function flood(a) {
-    const { w, h, solid } = a.s.world, p = a.s.players[0], start = Math.floor(p.y) * w + Math.floor(p.x);
-    const f = new Uint8Array(w * h).fill(255), line = [start];
-    f[start] = 0;
+    const s = a.s, p = s.players[0], x0 = Math.floor(p.x) - HALF, y0 = Math.floor(p.y) - HALF;
+    const f = new Uint8Array(FIELD * FIELD).fill(255), line = [HALF * FIELD + HALF];
+    f[line[0]] = 0;
     for (let k = 0; k < line.length; k++) {
       const i = line[k], d = f[i] + 1;
-      if (d > 26) break;
-      for (const j of [i - 1, i + 1, i - w, i + w]) if (f[j] === 255 && !solid[j]) { f[j] = d; line.push(j); }
+      if (d > 27) break;
+      for (const j of [i - 1, i + 1, i - FIELD, i + FIELD]) if (f[j] === 255 && !Spell.tile(s, x0 + (j % FIELD), y0 + Math.floor(j / FIELD))) { f[j] = d; line.push(j); }
     }
-    a.field = f;
+    a.field = { f, x0, y0 };
   }
   function clear(s, ax, ay, bx, by) { // nothing for feet in between
     const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 0.4), l = Math.hypot(bx - ax, by - ay) || 1, ox = (-(by - ay) / l) * 0.35, oy = ((bx - ax) / l) * 0.35;
@@ -307,12 +335,14 @@
     return true;
   }
   function towards(a, p) {
-    const s = a.s, h = s.players[0], f = a.field, { w } = s.world, i = Math.floor(p.y) * w + Math.floor(p.x);
+    const s = a.s, h = s.players[0], F = a.field;
     let x = h.x, y = h.y;
-    if (f && !clear(s, p.x, p.y, h.x, h.y)) {
-      let best = f[i], at = -1;
-      for (const j of [i - 1, i + 1, i - w, i + w]) if (f[j] < best) { best = f[j]; at = j; }
-      if (at >= 0) { x = (at % w) + 0.5; y = Math.floor(at / w) + 0.5; }
+    const u = F ? Math.floor(p.x) - F.x0 : 0, v = F ? Math.floor(p.y) - F.y0 : 0;
+    if (u > 0 && v > 0 && u < FIELD - 1 && v < FIELD - 1 && !clear(s, p.x, p.y, h.x, h.y)) {
+      const i = v * FIELD + u;
+      let best = F.f[i], at = -1;
+      for (const j of [i - 1, i + 1, i - FIELD, i + FIELD]) if (F.f[j] < best) { best = F.f[j]; at = j; }
+      if (at >= 0) { x = F.x0 + (at % FIELD) + 0.5; y = F.y0 + Math.floor(at / FIELD) + 0.5; }
     }
     const dx = x - p.x, dy = y - p.y, l = Math.hypot(dx, dy) || 1;
     return [dx / l, dy / l];
@@ -354,7 +384,13 @@
     }
     m.cd--;
     const [tx, ty] = towards(a, p);
-    if (!m.plan && m.cd <= 0 && busy < 2 && d < 7) m.plan = choose(a, T);
+    if (T.spell && --m.cast <= 0 && d > 2.6 && d < 9.5 && busy < 3 && !Spell.shielded(s, p, h)) { // the short cast can be seen coming
+      p.runes = T.spell[Math.floor(a.rnd() * T.spell.length)].slice(); out.cast = true;
+      m.cast = T.every * (0.7 + a.rnd() * 0.6); m.cd = Math.max(m.cd, 40);
+      return out;
+    }
+    if (T.shy && d < 4.5 && !m.plan && (m.cd > 0 || d > 2.4)) { out.mx = -ux * 0.6 - uy * m.side * 0.3; out.my = -uy * 0.6 + ux * m.side * 0.3; return out; }
+    if (!m.plan && m.cd <= 0 && busy < 2 && d < (T.shy ? 2.5 : 7)) m.plan = choose(a, T);
     if (m.plan) {
       if (d < RANGE[m.plan] && !Spell.shielded(s, p, h)) {
         const heavy = /heavy|spin/.test(m.plan), side = m.plan === "side" ? (a.rnd() < 0.5 ? -1 : 1) : 0;
@@ -370,7 +406,7 @@
     }
     m.wait = 0;
     // Waiting for its turn: keeps a sword's length away and circles.
-    if (d > 4.2) { out.mx = tx; out.my = ty; }
+    if (d > (T.shy ? 7.5 : 4.2)) { out.mx = tx; out.my = ty; }
     else if (d < 2.6) { out.mx = -ux * 0.7 - uy * m.side * 0.4; out.my = -uy * 0.7 + ux * m.side * 0.4; }
     else { out.mx = -uy * m.side * 0.45; out.my = ux * m.side * 0.45; }
     return out;
@@ -402,8 +438,8 @@
   }
 
   const quality = (a, boss) => { const r = a.rnd(); return r < (boss ? 0.35 : 0.06) ? 2 : r < (boss ? 1 : 0.35) ? 1 : 0; };
-  function randomRune(a, boss) {
-    const [k, v] = FOUND[Math.floor(a.rnd() * FOUND.length)], t = Object.keys(TRAITS);
+  function randomRune(a, level, boss) {
+    const from = level > 9 ? FOUND.concat(FAR) : FOUND, [k, v] = from[Math.floor(a.rnd() * from.length)], t = Object.keys(TRAITS);
     return makeRune(k, v, quality(a, boss), a.rnd() < (boss ? 0.8 : 0.4) ? t[Math.floor(a.rnd() * t.length)] : null);
   }
   const randomGear = (a, level, boss) => { const all = Object.keys(GEAR); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss), a.rnd); };
@@ -414,7 +450,7 @@
     a.H.slain[m.type] = (a.H.slain[m.type] || 0) + 1;
     a.s.events.push({ type: "slain", who: i, monster: m.type, xp: T.xp, x: p.x, y: p.y });
     if (a.rnd() < T.gear) drop(a, randomGear(a, T.level, T.boss), p.x, p.y);
-    if (a.rnd() < T.rune) drop(a, randomRune(a, T.boss), p.x + (a.rnd() - 0.5), p.y + 0.4);
+    if (a.rnd() < T.rune) drop(a, randomRune(a, T.level, T.boss), p.x + (a.rnd() - 0.5), p.y + 0.4);
     gain(a, T.xp);
   }
 
@@ -425,7 +461,7 @@
     for (const t of a.map.things) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < best && !(t.type === "chest" && a.H.opened[t.id])) { best = d; at = t; } }
     return at;
   }
-  const VERB = { chest: "Open the chest", storage: "Open your storage", bed: "Sleep", elder: "Talk to the elder", sign: "Read", well: "Fill your flasks" };
+  const VERB = { chest: "Open the chest", storage: "Open your storage", bed: "Sleep", elder: "Talk to the elder", sign: "Read", well: "Fill your flasks", waystone: "Touch the waystone" };
   function advice(H) {
     const o = H.opened;
     if (H.level < 2) return ["The dead walk the road east of here. Watch the blade go back, step aside, then strike.", "Your spell is four runes: cast them one by one, then let go. It hurts far more than your sword."];
@@ -434,7 +470,8 @@
     if (!o.graveyard) return ["Follow the road and turn north. Something is kept in the old graveyard."];
     if (!o.camp) return ["Orcs camp at the end of the east road. Draw them out one by one, and mind the big one."];
     if (!o["cave-end"]) return ["The cave lies south of the crossroads. A knight is buried at the far end, and he doesn't like it."];
-    return ["You've cleared what we feared. But the orcs came from somewhere, and there are worse things than orcs."];
+    const next = [["moor", "The Pale Moor lies west, past the river. What walks there has already died once."], ["fields", "Follow the southern road west to the Red Fields. The orcs have built strongholds there."], ["spider", "North of here the woods go quiet. Nothing sings where spiders live."], ["swamp", "The road east sinks into Trollmire. Trolls heal, so don't give them time."], ["elf", "The elves of Goldenwood shoot first. Hide behind a tree and come close."], ["desert", "South lies the desert, and temples built by things with horns."], ["ash", "Beyond the moor the ground is ash. If you go there, it is for the dragon."]].find(([z]) => !o["boss-" + z]);
+    return [next ? next[1] : "There is nothing left in this province that you should fear. They should fear you."];
   }
   function use(a) {
     const t = atHand(a), p = a.s.players[0], ev = a.s.events;
@@ -443,9 +480,10 @@
       a.H.opened[t.id] = 1;
       const L = t.loot;
       L.runes.forEach(([k, v], n) => drop(a, makeRune(k, v, 1), p.x + 0.2 * n, p.y));
-      L.gear.forEach((g) => drop(a, makeGear(g, L.level, L.q || 1, a.rnd), p.x, p.y));
+      L.gear.forEach((g) => drop(a, g ? makeGear(g, L.level, L.q || 1, a.rnd) : randomGear(a, L.level, true), p.x, p.y));
       ev.push({ type: "chest", x: t.x, y: t.y });
     } else if (t.type === "storage") ev.push({ type: "storage" });
+    else if (t.type === "waystone") { const fresh = !a.H.ways[t.id]; a.H.ways[t.id] = 1; p.flasks = FLASKS; ev.push({ type: "waystone", id: t.id, fresh }); }
     else if (t.type === "bed" || t.type === "well") { if (t.type === "bed") rest(a); else p.flasks = FLASKS; ev.push({ type: "rest", text: t.type === "bed" ? "Rested. Health and flasks are full." : "Flasks filled." }); }
     else ev.push({ type: "talk", who: t.type === "elder" ? "Elder" : "Sign", text: t.text || advice(a.H) });
   }
@@ -480,6 +518,7 @@
     for (let i = 1; i < P.length; i++) {
       if (a.mobs[i].dead) a.mobs[i].dead++;
       else if (P[i].hp <= 0) slay(a, i);
+      else if (!P[i].off && P[i].sinceHit > 150 && MONSTERS[a.mobs[i].type].regen) P[i].hp = Math.min(P[i].kit.hp, P[i].hp + (P[i].kit.hp * MONSTERS[a.mobs[i].type].regen) / 60);
     }
     if (h.hp <= 0) { // you wake up at home; it costs a tenth of a level, never a level or an item
       if (!a.over++) { H.xp = Math.max(0, Math.round(H.xp - need(H.level) * 0.1)); s.events.push({ type: "died" }); }
@@ -487,6 +526,7 @@
     }
     if (inBox(a.map.safe, h.x, h.y)) h.hp = Math.min(h.kit.hp, h.hp + h.kit.hp * 0.0006);
     pickUp(a);
+    if (s.frame % 20 === 0) explore(a);
     if (input && input.use) use(a);
     const g = a.map.portals.find((q) => Math.hypot(q.x - h.x, q.y - h.y) < 0.75);
     if (!g) a.gate = false;
@@ -513,6 +553,6 @@
   }
   const discard = (a, n) => a.H.bag.splice(n, 1);
 
-  Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, FLASKS, TOP_LEVEL, POINTS, FOUND, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE },
-    curve, need, total, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, takeOff, move, discard, gain, noise, hash };
+  Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, FLASKS, TOP_LEVEL, POINTS, FOUND, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW }, Land, HX, HY,
+    curve, need, total, travel, CELL, zoneAt, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, takeOff, move, discard, gain, noise, hash };
 })(typeof window === "undefined" ? globalThis : window);

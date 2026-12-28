@@ -1088,7 +1088,7 @@
       think(s, p, i, ins[i]);
     }
     for (let i = 0; i < N; i++) if (!P[i].off) travel(s, P[i], i, ins[i]);
-    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) push(P[i], P[j]);
+    for (let i = 0; i < N; i++) if (!P[i].off) for (let j = i + 1; j < N; j++) if (!P[j].off) push(P[i], P[j]);
     for (let i = 0; i < N; i++) if (!P[i].off) { barriers(s, P[i], i); wall(s, P[i], i); }
     if (live) combat(s);
     moveSpells(s);

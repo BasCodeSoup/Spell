@@ -30,10 +30,13 @@
       if (e.type === "storage") open("bag", true);
       if (e.type === "died") { $("fallen").textContent = "You fall"; Spell.Host.store.set(KEY, Object.assign(W.store(a), { map: "home", x: 6, y: 5, hp: 1, flasks: W.FLASKS })); }
       if (e.type === "travel") { save(); hush(); }
+      if (e.type === "waystone") { if (e.fresh) log("Waystone found. You can travel back here."); save(); map(true); }
+      if (e.type === "zone") banner(e.zone);
       if (/^(loot|level|rest)$/.test(e.type)) save();
     }
     if (a.over > 130) { a.s.events = []; W.wakeUp(a); $("fallen").textContent = ""; log("You wake up at home, a little less wise."); save(); }
     if (H.frames % 600 === 0) save();
+    if (input.map && a && a.s.players[0].hp > 0) map(false);
     if (input.sheet && a && a.s.players[0].hp > 0) open("bag", false);
     if (talkTime && --talkTime === 0) hush();
     return ev;
@@ -46,6 +49,46 @@
   function paintLog() { const box = $("log"); box.innerHTML = ""; for (const l of logs) { const p = document.createElement("p"); if (l.item) p.append(picture(l.item)); p.append(l.text); box.append(p); } }
   function say(who, lines) { $("talk").innerHTML = ""; const b = document.createElement("b"); b.textContent = who; $("talk").append(b); for (const t of lines) { const p = document.createElement("p"); p.textContent = t; $("talk").append(p); } talkTime = 60 * 9; }
   function hush() { $("talk").innerHTML = ""; talkTime = 0; }
+
+  const levels = (Z) => (Z.level ? `Level ${Z.level[0]} to ${Z.level[1]}` : "Level 1 to 9");
+  function banner(Z) { const b = $("banner"); b.innerHTML = ""; const t = document.createElement("b"), l = document.createElement("span"); t.textContent = Z.name; l.textContent = levels(Z); if (Z.level && Z.level[0] > H.level + 2) l.className = "risky"; b.append(t, l); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
+
+  // ---- the map ----
+  let land = null; // the province from above, one pixel for each tile
+  function drawLand(L) {
+    const c = document.createElement("canvas"), g = c.getContext("2d"), K = W.KIND, I = g.createImageData((c.width = L.w), (c.height = L.h));
+    const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262" }, T = { spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
+    const O = { [K.ROCK]: "8a7560", [K.HOUSE]: "9a3a35", [K.FENCE]: "6f4427", [K.PROP]: "5a4a40", [K.WALL]: "77757f", [K.RUIN]: "77757f" };
+    for (let i = 0; i < L.kind.length; i++) {
+      const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(h, 16);
+      I.data.set([n >> 16, (n >> 8) & 255, n & 255, 255], i * 4);
+    }
+    g.putImageData(I, 0, 0);
+    return c;
+  }
+  function map(at) { // at: you stand at a waystone, so you can travel
+    const L = W.mapOf("world"), c = $("chart"), k = 2, g = c.getContext("2d"), p = a.s.players[0], C = W.CELL, wide = Math.ceil(L.w / C);
+    land = land || drawLand(L);
+    c.width = L.w * k; c.height = L.h * k; g.imageSmoothingEnabled = false; g.drawImage(land, 0, 0, c.width, c.height);
+    const seen = (x, y) => H.seen[Math.floor(y / C) * wide + Math.floor(x / C)] === "1";
+    g.fillStyle = "#c9ae78";
+    for (let y = 0; y < L.h; y += C) for (let x = 0; x < L.w; x += C) if (!seen(x, y)) g.fillRect(x * k, y * k, C * k, C * k);
+    const taken = []; // names move down until they are free of each other
+    const text = (t, x, y, col, size) => { g.font = `400 ${size}px "Jersey 20", monospace`; g.textAlign = "center"; g.lineWidth = 5; g.lineJoin = "round"; g.strokeStyle = "#2b2233"; g.fillStyle = col; const w = g.measureText(t).width / 2 + 6; x = Math.max(w, Math.min(c.width - w, x)); while (taken.some(([u, v, m]) => Math.abs(u - x) < m + w && Math.abs(v - y) < 19)) y += 4; taken.push([x, y, w]); g.strokeText(t, x, y); g.fillText(t, x, y); };
+    const mark = (x, y, r, col) => { g.fillStyle = "#2b2233"; g.fillRect(x * k - r - 2, y * k - r - 2, r * 2 + 4, r * 2 + 4); g.fillStyle = col; g.fillRect(x * k - r, y * k - r, r * 2, r * 2); };
+    const found = L.zones.filter((Z, i) => { let n = 0; for (let y = 4; y < L.h && n < 4; y += C) for (let x = 4; x < L.w; x += C) if (L.zone[y * L.w + x] === i && seen(x, y)) n++; return n > 3; });
+    for (const Z of found) { text(Z.name, Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k, "#fff6dc", 28); text(levels(Z), Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k + 22, "#ffd98a", 21); }
+    for (const [n, x0, y0, x1, y1, boss] of L.places) { const x = (x0 + x1) / 2, y = (y0 + y1) / 2; if (!seen(x, y)) continue; if (boss || n === "Town") text(n, x * k, (y - 9) * k, boss ? "#ffb38a" : "#fff6dc", 20); mark(x, y, boss ? 5 : 3, n === "Town" ? "#fff6dc" : "#dc4540"); }
+    const stones = L.things.filter((t) => t.type === "waystone" && H.ways[t.id]);
+    for (const t of stones) mark(t.x, t.y, 5, "#9adcff");
+    const door = a.map.id === "world" ? p : L.portals.find((q) => q.to === a.map.id) || p;
+    mark(door.x, door.y, 6, "#ffd257"); text("You", door.x * k, door.y * k + 26, "#ffd257", 21);
+    $("atlas-note").textContent = at ? "Where do you want to go?" : "Blue marks are waystones you have touched. Touch any of them to travel to another.";
+    const box = $("ways"); box.innerHTML = "";
+    if (at) for (const t of stones) { const Z = L.zones.find((q) => q.id === t.id), b = document.createElement("button"), here = Math.hypot(t.x - p.x, t.y - p.y) < 3; b.textContent = Z ? Z.name : "Town"; b.dataset.way = t.id; b.disabled = here; box.append(b); }
+    Spell.Host.show("map");
+    (box.querySelector("button:not(:disabled)") || $("closeatlas")).focus();
+  }
 
   let was = "";
   function bars() {
@@ -63,10 +106,11 @@
     $("xptext").textContent = H.level >= W.TOP_LEVEL ? "Highest level" : `${H.xp} / ${W.need(H.level)} xp`;
     $("flasks").innerHTML = `${dev === "touch" ? "" : `<kbd>${dev === "pad" ? "RT" : "Q"}</kbd> `}Flasks ${p.flasks}`;
     $("t-drink").textContent = `Drink ${p.flasks}`;
+    $("openmap").innerHTML = `${dev === "touch" ? "" : `<kbd>${dev === "pad" ? "Up" : "M"}</kbd> `}Map`;
     $("opensheet").innerHTML = `${dev === "touch" ? "" : `<kbd>${dev === "pad" ? "Back" : "Tab"}</kbd> `}Bag${H.points ? ` <b>+${H.points}</b>` : ""}`;
     $("hint").innerHTML = hint ? `${t && dev !== "touch" ? `<kbd>${dev === "pad" ? "RB" : "E"}</kbd> ` : ""}${hint}` : "";
     $("t-use").hidden = !t;
-    if (t) $("t-use").textContent = { chest: "Open", storage: "Open", bed: "Sleep", elder: "Talk", sign: "Read", well: "Fill" }[t.type];
+    if (t) $("t-use").textContent = { chest: "Open", storage: "Open", bed: "Sleep", elder: "Talk", sign: "Read", well: "Fill", waystone: "Travel" }[t.type];
   }
 
   // ---- the sheet ----
@@ -149,8 +193,9 @@
   }
 
   // Controllers and arrow keys walk over the buttons: the nearest one in that direction.
+  const panel = () => $(Spell.Host.screen === "map" ? "atlas" : "sheet"), shown = () => Spell.Host.screen === "sheet" || Spell.Host.screen === "map";
   function walk([x, y]) {
-    const all = [...$("sheet").querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent), now = document.activeElement;
+    const all = [...panel().querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent), now = document.activeElement;
     if (!all.includes(now)) return all[0].focus();
     const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = mid(now);
     let best = 1e9, to = null;
@@ -159,9 +204,9 @@
   }
   // Controller presses in the sheet. True keeps the game from also reacting to them.
   function menu(press) {
-    if (Spell.Host.screen !== "sheet") return false;
+    if (!shown()) return false;
     if (press.dir) walk(press.dir);
-    if (press.a && document.activeElement && $("sheet").contains(document.activeElement)) document.activeElement.click();
+    if (press.a && document.activeElement && panel().contains(document.activeElement)) document.activeElement.click();
     if (press.b || press.back || press.start) { close(); return true; }
     return false;
   }
@@ -175,13 +220,16 @@
   function init() {
     entry();
     $("sheet").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && a) click(b); });
+    $("openmap").onclick = () => a && a.s.players[0].hp > 0 && map(false);
+    $("closeatlas").onclick = close;
+    $("ways").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && a && W.travel(a, b.dataset.way)) { close(); log(`You travel to ${b.textContent === "Town" ? "town" : b.textContent}.`); } });
     $("opensheet").onclick = () => a && a.s.players[0].hp > 0 && open("bag", false);
     $("fresh").onclick = () => { if ($("fresh").textContent === "Start over") { $("fresh").textContent = "Sure? This erases your adventurer"; return; } Spell.Host.store.set(KEY, null); entry(); };
     addEventListener("keydown", (e) => {
-      if (Spell.Host.screen !== "sheet") return;
+      if (!shown()) return;
       const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
       if (dir) { e.preventDefault(); walk(dir); }
-      if (["Escape", "Tab", "KeyI"].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) close(); }
+      if (["Escape", "Tab", "KeyI", "KeyM"].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) close(); }
     }, true);
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });

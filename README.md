@@ -10,7 +10,9 @@ To run it yourself, open `index.html` in a browser; there is no build step.
 - The pixel art is drawn in code, 16 art pixels per unit of the arena: `js/pixels.js` pixel buffer and sprite cache, `js/scene.js` meadow, wall and surroundings, `js/sprites.js` knights, swords, spells and ground effects. `js/render.js` puts it together and scales it up.
 - The adventure runs on the same fight rules, with more fighters and a grid of tiles instead of an arena (`s.world` in `js/sim.js`). `js/world.js` has the maps, monsters, gear, runes, growth and saving, without any drawing; `js/worldart.js` paints it; `js/adventure.js` has its bars and screens.
 - Adding to the adventure: a monster is a row in `MONSTERS`, gear a row in `GEAR`, a place a function in `MAPS`, all in `js/world.js`. New looks go in `LOOKS` in `js/sprites.js`.
-- Growth is planned for level 40: `curve()` goes from 0.6 to about 5 times a duel fighter. Levels up to about 12 have monsters now.
+- The province around the town is made in `js/province.js` from two tables: the creatures (`add(...)`) and `ZONES`, with who roams, who lives in the camps, the ruler, the levels and how a camp is built. How a zone looks is in `LOOK` and `GROUNDS` in `js/worldart.js`.
+- Your own pictures for monsters: put a PNG in `art/skins/` and name it in `js/skins.js`, which explains the layout.
+- Growth is planned for level 40: `curve()` goes from 0.6 to about 5 times a duel fighter. The zones cover levels 1 to 40.
 - Progress is saved in the browser under `spell.adventure`.
 - `archive/` holds the page and renderer from before the pixel art.
 - Tests: `node --test tests/sim.test.mjs tests/world.test.mjs`

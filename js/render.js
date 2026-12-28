@@ -137,7 +137,7 @@
     const jolt = (n, e, k) => { shake = Math.max(shake, n); if (k) { kickX = e.nx * k; kickY = e.ny * k; } };
     for (const e of s.events) {
       const p = s.players[e.who];
-      if (e.type === "slain") { burst(e.x, e.y, 34, 9, e.monster === "orc" || e.monster === "brute" ? ["#4a7f35", "#9ccb62", "#2f5a2c"] : ["#e6dcc0", "#fffbea", "#8d8068"], 3); wave(e.x, e.y, 1.6, 0.05); words.push({ x: e.x, y: e.y - 0.6, text: `+${e.xp} xp`, life: 1.4, small: true, col: "#ffd257" }); }
+      if (e.type === "slain") { burst(e.x, e.y, 34, 9, (KNIGHTS[Art.LOOKS[Spell.World.MONSTERS[e.monster].look]].skin || (e.monster === "orc" || e.monster === "brute" ? ["#4a7f35", "#9ccb62", "#2f5a2c"] : ["#e6dcc0", "#fffbea", "#8d8068"])).slice(0, 3), 3); wave(e.x, e.y, 1.6, 0.05); words.push({ x: e.x, y: e.y - 0.6, text: `+${e.xp} xp`, life: 1.4, small: true, col: "#ffd257" }); }
       if (e.type === "wake") say(p.x, p.y, "!");
       if (e.type === "level") { const h = s.players[0]; wave(h.x, h.y, 3, 0.03, "#ffd257"); burst(h.x, h.y, 50, 9, STEEL, 2); say(h.x, h.y, `Level ${e.level}`); }
       if (e.type === "chest") burst(e.x, e.y, 30, 7, STEEL, 2);
@@ -336,7 +336,7 @@
     }
     if (Spell.guards(s, p)) { put(Art.ring(13, "#8c5a16"), x, y, 1, 1); put(Art.ring(13, "#ffe06a"), x, y); put(Art.ring(11, "#fff6c9"), x, y); }
 
-    g.globalAlpha = 0.32; put(Art.shadow(8, 4), x, y + 0.34); g.globalAlpha = 1;
+    g.globalAlpha = 0.32; { const z = KNIGHTS[skin[i]].size || 1; put(Art.shadow(Math.round(8 * z), Math.round(4 * z)), x, y + 0.34); } g.globalAlpha = 1;
 
     const turn = facing + ps.spin, dir = Art.dirOf(Math.cos(turn), Math.sin(turn)), sin = Math.sin(turn), cos = Math.cos(turn);
     const moving = p.state !== "stun" && Math.hypot(p.vx, p.vy) > 0.8;
@@ -349,7 +349,7 @@
     // the hand, chest high, and the blade
     const hx = ps.out * 1.05, hy = (0.42 * (1 - clamp(ps.out - 0.45))) * flip, blade = turn + ps.ang * flip;
     const handX = bx + cos * hx - sin * hy, handY = by + sin * hx + cos * hy, behind = handY < by - 0.12;
-    const hold = () => { const b = Art.sword(blade, skin[i]); put(b, handX, handY - 0.2, rock); put(Art.glove(skin[i]), handX, handY - 0.2, rock); };
+    const hold = () => { if (KNIGHTS[skin[i]].bare) return; const b = Art.sword(blade, skin[i]); put(b, handX, handY - 0.2, rock); put(Art.glove(skin[i]), handX, handY - 0.2, rock); };
 
     if (behind) hold();
     if (caped && sin >= -0.1) put(cape, bx, by - 0.4, rock);
@@ -364,7 +364,7 @@
     }
     if (p.state === "drink") { const up = clamp(p.t / 14); dot(x - 0.12, y - 0.55 - up * 0.35, 4, 6, "#2b2233"); dot(x - 0.06, y - 0.42 - up * 0.35, 2, 3, "#ff5a36"); }
     if (world && i && p.hp < p.kit.hp) { // health of a monster that has been hurt
-      const big = Spell.World.MONSTERS[world.mobs[i].type].boss, w = big ? 34 : 22, up = big ? 2.35 : 1.85;
+      const T = Spell.World.MONSTERS[world.mobs[i].type], big = T.boss, w = big ? 34 : 22, up = 0.35 + 1.5 * tall(i);
       dot(x - w / 32, y - up, w, 5, "#2b2233"); dot(x - w / 32 + 1 / 16, y - up + 1 / 16, w - 2, 3, "#5a4a5e");
       dot(x - w / 32 + 1 / 16, y - up + 1 / 16, Math.max(1, Math.round((w - 2) * clamp(p.hp / p.kit.hp))), 3, "#dc4540");
     }
@@ -375,6 +375,9 @@
       dot(x - 0.62, y + 0.72, Math.max(1, Math.round(20 * strain)), 3, strain > 0.7 ? "#ff5a36" : "#ffd257");
     }
   }
+
+  // How high above its feet a creature reaches, next to an ordinary fighter.
+  const tall = (i) => Math.max(1, KNIGHTS[skin[i]].size || 1);
 
   function boxes(p, x, y) {
     screen.save();
@@ -518,9 +521,9 @@
     screen.font = `400 ${Math.max(20, Math.round(U * 0.6))}px "Jersey 20", monospace`;
     const foe = world && s.players[0].target;
     if (foe && !s.players[foe].off) { // who you are up against
-      const T = Spell.World.MONSTERS[world.mobs[foe].type], q = toScreen(pos[foe].x, pos[foe].y), x = Math.round(q.x), y = Math.round(q.y - U * (T.boss ? 2.55 : 2.05));
-      screen.font = `400 ${Math.max(15, Math.round(U * 0.42))}px "Jersey 20", monospace`; screen.lineWidth = 5; screen.strokeStyle = "#2b2233"; screen.fillStyle = T.boss ? "#ffb38a" : "#fff6dc";
-      screen.strokeText(T.name, x, y); screen.fillText(T.name, x, y);
+      const T = Spell.World.MONSTERS[world.mobs[foe].type], q = toScreen(pos[foe].x, pos[foe].y), x = Math.round(q.x), y = Math.round(q.y - U * (0.55 + 1.5 * tall(foe))), risky = T.level > world.H.level + 3, label = `${T.name}, level ${T.level}`;
+      screen.font = `400 ${Math.max(15, Math.round(U * 0.42))}px "Jersey 20", monospace`; screen.lineWidth = 5; screen.strokeStyle = "#2b2233"; screen.fillStyle = risky ? "#ff9a7a" : T.boss ? "#ffd257" : "#fff6dc";
+      screen.strokeText(label, x, y); screen.fillText(label, x, y);
     }
     for (const w of words) {
       screen.font = `400 ${w.small ? Math.max(17, Math.round(U * 0.5)) : Math.max(20, Math.round(U * 0.6))}px "Jersey 20", monospace`;

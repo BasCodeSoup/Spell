@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "../js/sim.js";
 import "../js/world.js";
+import "../js/province.js";
 const S = globalThis.Spell, W = S.World;
 const seeded = (n) => () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
 const start = (H = W.newHero(), seed = 7) => W.create(H, seeded(seed));
@@ -15,7 +16,7 @@ function reach(L, x, y) {
 }
 
 test("everything on every map can be reached, and nobody walks off it", () => {
-  for (const [id, x, y] of [["home", 6, 5], ["world", 13, 32.6], ["cave", 8.5, 37]]) {
+  for (const [id, x, y] of [["home", 6, 5], ["world", W.HX + 13, W.HY + 32.6], ["cave", 8.5, 37]]) {
     const L = W.mapOf(id), can = reach(L, x, y);
     for (let i = 0; i < L.w; i++) assert.ok(!can(i, 0) && !can(i, L.h - 1), id);
     for (let j = 0; j < L.h; j++) assert.ok(!can(0, j) && !can(L.w - 1, j), id);
@@ -23,6 +24,25 @@ test("everything on every map can be reached, and nobody walks off it", () => {
     for (const q of L.spawns) assert.ok(can(q.x, q.y), `${id} ${q.type} ${q.x},${q.y}`);
     for (const t of L.things) assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => can(t.x + a, t.y + b)), `${id} ${t.type} ${t.x},${t.y}`);
   }
+});
+
+test("the province holds every zone, its boss, a waystone and few creatures outside camps", () => {
+  const L = W.mapOf("world"), near = (q, d) => L.places.some(([, a, b, c, e]) => q.x > a - d && q.y > b - d && q.x < c + d && q.y < e + d);
+  for (const Z of W.ZONES) if (Z.boss) {
+    assert.ok(L.spawns.some((q) => q.type === Z.boss), Z.boss);
+    assert.ok(L.things.some((q) => q.type === "waystone" && q.id === Z.id), Z.id);
+    assert.ok(L.things.some((q) => q.id === "boss-" + Z.id), Z.id);
+  }
+  const out = L.spawns.filter((q) => !near(q, 1)).length;
+  assert.ok(out < L.spawns.length * 0.45, `${out} of ${L.spawns.length} roam outside`);
+  const all = new Set([...W.FOUND, ...L.things.flatMap((t) => (t.loot ? t.loot.runes : []))].map(String));
+  assert.equal(all.size, 12);
+});
+
+test("a save from the first version lands on the same spot", () => {
+  const old = Object.assign(W.newHero(), { v: 1, map: "world", x: 40, y: 34 }); delete old.ways; delete old.seen;
+  const H = W.readSave(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual([H.v, H.x, H.y, H.ways.town], [2, 40 + W.HX, 34 + W.HY, 1]);
 });
 
 test("an adventurer starts below a duel fighter and can end about five times as strong", () => {

@@ -136,6 +136,7 @@
     }
   }
 
+  const stopped = () => screen === "pause" || screen === "sheet" || screen === "map";
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
@@ -145,11 +146,11 @@
     if (press.start && screen === "play") show("pause");
     else if (press.start && screen === "pause") show("play");
     else if (press.a && screen === "over") return play(mode);
-    const held = screen === "pause" || screen === "sheet";
+    const held = stopped();
     if (!held) {
       const slow = s.phase === "over" && s.timer < 40 ? 0.35 : 1; // let the last blow land
       acc += dt * slow;
-      while (acc >= 1 / 60) { acc -= 1 / 60; tick(); if (screen === "pause" || screen === "sheet") break; }
+      while (acc >= 1 / 60) { acc -= 1 / 60; tick(); if (stopped()) break; }
     }
     View.draw(s, prev, s.freeze > 0 ? 1 : Math.min(1, acc * 60), held ? 0 : dt);
     bars(dt);

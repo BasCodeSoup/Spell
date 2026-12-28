@@ -117,6 +117,7 @@
     drinkStart: () => start("guard", { vol: 0.6 }),
     drink: () => start("release1", { vol: 0.6 }),
     rest: () => start("rest", { wet: 0.4 }),
+    waystone: () => start("rest", { wet: 0.4 }),
     locked: () => start("thock", { vol: 0.5 }),
     travel: () => start("dash", { wet: 0.3 }),
     died: () => start("over", { wet: 0.4, steady: true }),
