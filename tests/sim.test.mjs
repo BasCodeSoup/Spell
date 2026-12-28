@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "../js/sim.js";
 import "../js/bot.js";
+import { average } from "./balance.mjs";
 const S = globalThis.Spell;
 
 function fight(gap, cfg) {
@@ -247,7 +248,7 @@ test("line hits once and carries its target along, into the wall if it is near",
 test("the paths differ: sine sweeps wide, zigzag stops at its corners, straight is fastest", () => {
   const track = (path) => { const s = fight(20); s.players[1].y = 9; cast(s, [1, 1, path, 1], 25); const at = []; for (let f = 0; f < 170 && s.spells.length; f++) { const q = s.spells[0]; at.push([q.x, q.y, q.sx * q.sx + q.sy * q.sy]); run(s, 1); } return at; };
   const [st, si, sp, zz] = [1, 2, 3, 4].map(track), wide = (t) => Math.max(...t.map((a) => Math.abs(a[1])));
-  assert.ok(wide(st) < 0.01 && wide(si) > 2.8 && wide(zz) < 2.1);
+  assert.ok(wide(st) < 0.01 && wide(si) > 2.3 && wide(zz) < 2.1);
   assert.ok(zz.filter((a) => a[2] === 0).length >= 20 && si.filter((a) => a[2] === 0).length === 0);
   assert.ok(st[60][0] - st[0][0] > (si[60][0] - si[0][0]) * 1.4 && sp.length > 20);
 });
@@ -260,7 +261,7 @@ test("origins: caster, mirrored behind, clone, middle", () => {
 test("a straight spell does most of the damage in the game; parry and dash stop it", () => {
   let s = fight(6);
   assert.equal(has(cast(s, [1, 1, 1, 2], 80), "spellHit").length, 1);
-  assert.ok(s.players[1].hp < 75 && s.players[1].hp > 55, String(s.players[1].hp));
+  assert.ok(s.players[1].hp < 80 && s.players[1].hp > 55, String(s.players[1].hp));
   s = fight(6); // the ball arrives around frame 55
   s.players[0].runes = [1, 1, 1, 1];
   assert.equal(has(run(s, 80, { 0: [{ cast: true }], 50: [{}, { dodge: true }] }), "parry").length, 1);
@@ -362,18 +363,12 @@ test("spells still fly on over their own trail, whatever they react with", () =>
   }
 });
 
-test("more ground covered means less damage, and no path runs away with the arena", () => {
-  const arena = Math.PI * S.ARENA_R ** 2, s = S.create();
-  for (let sh = 1; sh <= 4; sh++) {
-    const area = [1, 2, 3, 4].map((p) => S.SWEPT[sh * 10 + p]);
-    console.log(S.RUNES[1].options[sh - 1], area.map((a, i) => `${S.RUNES[2].options[i]} ${(100 * a / arena).toFixed(0)}% ${S.spellDamage(s, [1, sh, i + 1, 2]).toFixed(0)}dmg`).join(", "));
-    assert.ok(Math.max(...area) / Math.min(...area) < 2, String(area));
-    assert.ok(Math.max(...area) < arena * 0.25);
-  }
+test("no spell is far stronger than another, by its hit and by what it leaves behind", () => {
   const all = [];
-  for (let sh = 1; sh <= 4; sh++) for (let p = 1; p <= 4; p++) all.push([S.SWEPT[sh * 10 + p], S.spellDamage(s, [1, sh, p, 2])]);
-  all.sort((a, b) => a[0] - b[0]);
-  for (let i = 1; i < all.length; i++) assert.ok(all[i][1] <= all[i - 1][1] + 1e-9);
+  for (let sh = 1; sh <= 4; sh++) for (let p = 1; p <= 4; p++) all.push({ sh, p, ...average(sh, p, 2, 25, 500) });
+  const totals = all.map((o) => o.total), covers = all.map((o) => o.cover);
+  assert.ok(Math.max(...totals) / Math.min(...totals) < 2, totals.map((x) => x.toFixed(1)).join(" "));
+  assert.ok(Math.max(...covers) / Math.min(...covers) < 1.6, covers.map((x) => x.toFixed(0)).join(" "));
 });
 
 test("nobody can be juggled for ever against the wall", () => {

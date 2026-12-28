@@ -91,17 +91,26 @@
   // it leaves, gap = the least distance between them, range = how far it flies.
   const SHAPES = {
     1: { rad: 0.8, segs: [[0, 0, 0, 0]], speed: 6.8, share: 1, drops: [0], dropR: 0.55, gap: 1.1, range: 99 },
-    2: { rad: 0.25, segs: [[-0.72, 0, 0.72, 0], [0, -0.72, 0, 0.72]], speed: 9.5, share: 1, drops: [0], dropR: 0.7, gap: 0.8, range: 99 },
+    2: { rad: 0.25, segs: [[-0.6, 0, 0.6, 0], [0, -0.6, 0, 0.6]], speed: 9.5, share: 1, drops: [0], dropR: 0.7, gap: 0.8, range: 99 },
     3: { rad: 0.26, segs: [[-0.15, 0, 0.15, 0]], speed: 13, share: 0.35, drops: [0], dropR: 0.42, gap: 1.5, range: 12 },
-    4: { rad: 0.3, segs: [[0, -1.9, 0, 1.9]], speed: 5.4, share: 0.8, drops: [-1.45, 0, 1.45], dropR: 0.6, gap: 1.2, range: 99 },
-    5: { rad: 0.26, segs: [[-0.35, 0, 0.35, 0]], speed: 11, share: 0.5, drops: [0], dropR: 0.5, gap: 0.9, range: 5.5 }, // what a cross splits into
+    4: { rad: 0.3, segs: [[0, -1.9, 0, 1.9]], speed: 5.4, share: 0.8, drops: [-1.45, 0, 1.45], dropR: 0.6, gap: 1.7, range: 99 },
+    5: { rad: 0.26, segs: [[-0.35, 0, 0.35, 0]], speed: 11, share: 0.4, drops: [0], dropR: 0.5, gap: 0.9, range: 5.5 }, // what a cross splits into
   };
   const BURST_R = 2.3;
-  const SPLIT_AT = 4.5;
+  const SPLIT_AT = 4.5, SPLIT_SPIRAL = 18; // on a spiral it makes its rounds first
   const CARRY = 50; // the most frames a line can push you
   const PATH_SPEED = { 1: 1.35, 2: 0.9, 3: 1, 4: 2.1 };
-  const SINE_WIDE = 3, SINE_LONG = 12;
+  const SINE_WIDE = 2.4, SINE_LONG = 12;
   const ZIG_WIDE = 1.9, ZIG_LEG = 3, ZIG_STOP = 11; // sharp dashes, with a stop at each corner
+  // How hard each shape hits on each path, and how long its marks stay: [damage, floor], for
+  // straight, sine, spiral and zigzag. A spell that covers more ground and so hits more often
+  // hurts less. Set by casting each one at moving targets, see tests/balance.mjs.
+  const BALANCE = {
+    1: [[0.9, 1.1], [1.4, 1.15], [1.5, 0.75], [0.7, 0.7]],
+    2: [[0.65, 1], [1.65, 0.75], [1.65, 0.4], [1.3, 0.8]],
+    3: [[0.7, 0.85], [0.95, 0.8], [1.5, 0.4], [0.65, 0.8]],
+    4: [[0.65, 0.5], [0.85, 0.4], [1.1, 0.35], [0.45, 0.3]],
+  };
   // gap = distance between marks left on the floor, last = how long they stay, in frames.
   const ELEMENTS = {
     1: { dmg: 20, pos: 20, stun: 26, kb: 24, gap: 0.8, last: 900 },
@@ -125,8 +134,8 @@
   const CAST_LAG = 14;
   const CASTING_SPEED = 0.35; // walking speed while a rune or spell is being cast
   const SPELL_LIFE = 340;
-  const SPIRAL_REACH = 4.2; // a spiral ends this far from where it began
-  const AREA_NORM = 34; // square units; a spell that sweeps this much does its plain damage
+  const SPIRAL_OUT = 0.42; // how fast a spiral opens; its arms are 2.6 apart
+  const SPIRAL_REACH = 4.6; // a spiral ends this far from where it began
 
   // Lights stun a little less each time in one combo, so nobody can be locked down for ever.
   const COMBO_STUN = [1, 0.92, 0.58, 0.33];
@@ -517,44 +526,16 @@
     return b;
   });
 
-  // How much floor each shape and path sweeps in one flight from near the edge, measured
-  // here from the real flight so it stays right when a shape or path is changed.
-  const SWEPT = {};
-  function measure() {
-    const G = 0.25, n = Math.ceil(ARENA_R / G), w = 2 * n + 1;
-    for (let shape = 1; shape <= 4; shape++) for (let path = 1; path <= 4; path++) {
-      const seen = new Uint8Array(w * w);
-      let cells = 0;
-      const cover = (x, y, reach, test) => {
-        const cx = Math.round(x / G), cy = Math.round(y / G), k = Math.ceil(reach / G);
-        for (let a = cx - k; a <= cx + k; a++) for (let b = cy - k; b <= cy + k; b++) {
-          if (a * a + b * b > (n - 1) * (n - 1) || seen[(a + n) * w + b + n]) continue;
-          if (test(a * G, b * G)) { seen[(a + n) * w + b + n] = 1; cells++; }
-        }
-      };
-      const todo = volley(shape, path, 1, 0, 0, { x: -5, y: 0, dx: 1, dy: 0 });
-      while (todo.length) {
-        const q = todo.pop();
-        while (!ended(q) && !(shape === 2 && q.shape === 2 && q.dist >= SPLIT_AT)) {
-          fly(q);
-          cover(q.x, q.y, shape === 4 ? 2.3 : 1.1, (x, y) => spellTouches(q, { x, y }, 0));
-        }
-        if (q.shape === 2 && q.dist >= SPLIT_AT) todo.push(...quarters(q));
-        if (shape === 1) cover(q.x, q.y, BURST_R, (x, y) => (x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) < BURST_R * BURST_R);
-      }
-      SWEPT[shape * 10 + path] = cells * G * G;
-    }
-  }
   // Swinging paths may lean out over the edge and come back; what counts is the line they follow.
   function ended(q) {
-    if (q.t >= SPELL_LIFE || q.dist > SHAPES[q.shape].range) return true;
-    if (q.path === 3) return 0.55 * q.turn > SPIRAL_REACH;
+    if (q.t >= SPELL_LIFE || (q.path !== 3 && q.dist > SHAPES[q.shape].range)) return true;
+    if (q.path === 3) return SPIRAL_OUT * q.turn > SPIRAL_REACH;
     const x = q.ox + q.dx * q.along, y = q.oy + q.dy * q.along;
     return x * x + y * y > ARENA_R * ARENA_R;
   }
 
-  // Twice the area is half the damage, within limits.
-  const power = (shape, path) => Math.max(0.65, Math.min(1.35, AREA_NORM / SWEPT[shape * 10 + path]));
+  const power = (shape, path) => BALANCE[shape][path - 1][0];
+  const stay = (q) => (q.shape === 5 ? BALANCE[2][q.split - 1] : BALANCE[q.shape][q.path - 1])[1];
   const strength = (q) => (q.shape === 5 ? power(2, q.split) : power(q.shape, q.path));
   // The most a whole spell can do to one fighter; the shards of a star add up to it.
   const spellDamage = (s, runes) => ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell;
@@ -573,8 +554,8 @@
     q.t++;
     if (q.wait > 0) { q.wait--; q.sx = q.sy = 0; return; }
     if (q.path === 3) { // opens outwards around the place it came from
-      q.turn += v / Math.max(0.55 * q.turn, 0.9);
-      const r = 0.55 * q.turn;
+      q.turn += v / Math.max(SPIRAL_OUT * q.turn, 0.9);
+      const r = SPIRAL_OUT * q.turn;
       q.along = r * sin(q.turn + PI / 2);
       across = r * sin(q.turn);
     } else if (q.path === 2) { // a wide sweep to one side and back, at an even pace
@@ -611,7 +592,7 @@
 
   function leaveMark(s, q, x, y, r) {
     if (x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2) || inSolid(s, x, y, 0.1) || overPit(s, x, y)) return;
-    s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * Math.sqrt(strength(q))) });
+    s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * stay(q)) });
     if (s.marks.length > 320) s.marks.shift();
   }
 
@@ -736,7 +717,7 @@
     p.taken += share;
     const l = Math.sqrt(nx * nx + ny * ny);
     if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
-    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell, E.pos * share, small ? E.stun * 0.6 : E.stun);
+    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell, E.pos * share, small ? E.stun * 0.6 : q.shape === 4 ? 26 : E.stun); // being carried is long enough by itself
     const kb = E.kb * (small ? 0.4 : q.shape === 4 ? 0.2 : 1);
     p.kx = nx * kb; p.ky = ny * kb;
     s.freeze = Math.max(s.freeze, Math.round((small ? 3 : 9) * s.cfg.hitstop));
@@ -783,7 +764,7 @@
         else if (strike(s, q, p, q.shape === 4 ? q.hx : dx / d + q.hx, q.shape === 4 ? q.hy : dy / d + q.hy)) q.done = true;
         else if (q.shape === 4) q.hit = true;
         else q.done = true;
-      } else if (q.shape === 2 && q.dist >= SPLIT_AT) {
+      } else if (q.shape === 2 && q.dist >= (q.path === 3 ? SPLIT_SPIRAL : SPLIT_AT)) {
         q.done = true;
         for (const b of quarters(q)) { b.id = s.nextId++; born.push(b); }
         s.events.push({ type: "split", who: q.who, el: q.el, x: q.x, y: q.y });
@@ -953,8 +934,6 @@
     }
   }
 
-  measure();
-
   function step(s, inputs) {
     s.events = [];
     s.frame++;
@@ -1004,5 +983,5 @@
     return s;
   }
 
-  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, SWEPT, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
+  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

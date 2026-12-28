@@ -173,7 +173,7 @@
   function shape(kind, k) {
     return path((c) => {
       if (kind === 1) c.arc(0, 0, 0.82 * k, 0, TAU);
-      if (kind === 2) { const a = 0.97 * k, b = 0.27 * k; [[a, b], [b, b], [b, a], [-b, a], [-b, b], [-a, b], [-a, -b], [-b, -b], [-b, -a], [b, -a], [b, -b], [a, -b]].forEach(([x, y]) => c.lineTo(x, y)); }
+      if (kind === 2) { const a = 0.85 * k, b = 0.26 * k; [[a, b], [b, b], [b, a], [-b, a], [-b, b], [-a, b], [-a, -b], [-b, -b], [-b, -a], [b, -a], [b, -b], [a, -b]].forEach(([x, y]) => c.lineTo(x, y)); }
       if (kind === 3) for (let i = 0; i < 10; i++) { const r = (i % 2 ? 0.48 : 1.08) * k, a = (i / 10) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
       if (kind === 4) { const w = 0.34 * k, h = 2.1 - (1 - k) * 0.5; c.moveTo(-0.5, -h); c.quadraticCurveTo(0.35 + w * 1.6, 0, -0.5, h); c.quadraticCurveTo(0.3 - w * 1.6, 0, -0.5, -h); }
       if (kind === 5) for (const [x, y] of [[0.62, 0], [0, 0.3], [-0.62, 0], [0, -0.3]]) c.lineTo(x * k, y * k);

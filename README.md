@@ -10,5 +10,6 @@ To run it yourself, open `index.html` in a browser; there is no build step.
 - The pixel art is drawn in code, 16 art pixels per unit of the arena: `js/pixels.js` pixel buffer and sprite cache, `js/scene.js` meadow, wall and surroundings, `js/sprites.js` knights, swords, spells and ground effects. `js/render.js` puts it together and scales it up.
 - `archive/` holds the page and renderer from before the pixel art.
 - Tests: `node --test tests/sim.test.mjs`
+- Spell balance: `node tests/balance.mjs` casts every shape on every path at moving targets; the numbers it leads to are in `BALANCE` in `js/sim.js`
 - Spells live in `js/sim.js` too: `RUNES`, `SHAPES`, `ELEMENTS`. Marks left on the floor are in `state.marks`; `affect` and `react` hold the element reactions.
 - Arenas are the `ARENAS` table in `js/sim.js`: with or without an edge, pillars and walls, holes and fire grates. The menu lists whatever is in the table; `js/scene.js` paints the ground by arena name.
