@@ -148,7 +148,7 @@
     $("run" + "AB"[i]).innerHTML = Spell.RUNES.map((r, k) => `<b class="${k < n ? "on" + (k === 3 ? " el" + p.runes[3] : "") : k === n ? "next" : ""}">${k < n ? r.options[p.runes[k] - 1] : r.name}</b>`).join("");
     if (i === 0) runeButtons(n, casting);
     const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
-    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
+    $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${p.runes[1] === 3 ? "up to " : ""}${Math.round(Spell.spellDamage(s, p.runes))} damage</span>`
       : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : ""}"><kbd>${keys[k]}</kbd> ${o}</span>`).join("");
   }
 
@@ -156,7 +156,7 @@
   function runeButtons(n, casting) {
     const ready = n === 4 && !casting;
     $("runes").classList.toggle("ready", ready);
-    if (ready) $("dmg").textContent = Math.round(Spell.spellDamage(s, s.players[0].runes)) + " damage";
+    if (ready) $("dmg").textContent = (s.players[0].runes[1] === 3 ? "up to " : "") + Math.round(Spell.spellDamage(s, s.players[0].runes)) + " damage";
     else for (const b of $("runes").querySelectorAll(".rune")) {
       const v = +b.dataset.do.split(" ")[1];
       b.textContent = Spell.RUNES[n % 4].options[v - 1];

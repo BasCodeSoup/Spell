@@ -172,16 +172,18 @@
   // ---- spells ----
   function shape(kind, k) {
     return path((c) => {
-      if (kind === 1) c.arc(0, 0, 0.71 * k, 0, TAU);
+      if (kind === 1) c.arc(0, 0, 0.82 * k, 0, TAU);
       if (kind === 2) { const a = 0.97 * k, b = 0.27 * k; [[a, b], [b, b], [b, a], [-b, a], [-b, b], [-a, b], [-a, -b], [-b, -b], [-b, -a], [b, -a], [b, -b], [a, -b]].forEach(([x, y]) => c.lineTo(x, y)); }
       if (kind === 3) for (let i = 0; i < 10; i++) { const r = (i % 2 ? 0.48 : 1.08) * k, a = (i / 10) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-      if (kind === 4) c.rect(-0.25 * k, -1.6 * k, 0.5 * k, 3.2 * k);
+      if (kind === 4) { const w = 0.34 * k, h = 2.1 - (1 - k) * 0.5; c.moveTo(-0.5, -h); c.quadraticCurveTo(0.35 + w * 1.6, 0, -0.5, h); c.quadraticCurveTo(0.3 - w * 1.6, 0, -0.5, -h); }
+      if (kind === 5) for (const [x, y] of [[0.62, 0], [0, 0.3], [-0.62, 0], [0, -0.3]]) c.lineTo(x * k, y * k);
+      if (kind === 6) for (let i = 0; i < 10; i++) { const r = (i % 2 ? 0.24 : 0.55) * k, a = (i / 10) * TAU; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
       c.closePath();
     });
   }
   function bolt(kind, el, ang, beat) {
     const d = fine(ang);
-    return sprite(`bo${kind}|${el}|${d}|${beat}`, 64, 64, (p) => {
+    return sprite(`bo${kind}|${el}|${d}|${beat}`, kind === 4 ? 78 : 64, kind === 4 ? 78 : 64, (p) => {
       const rot = (d / FINE) * TAU, C = EL[el], thin = kind === 4 ? 0.55 : 0.6;
       p.path(shape(kind, 1), rot, (x, y) => (hash(x + beat * 31, y) < 0.16 ? C[2] : C[1]));
       p.path(shape(kind, thin), rot, C[2]);
@@ -190,6 +192,16 @@
       p.outline(INK);
     });
   }
+
+  const blast = (el, step) => sprite(`bl${el}|${step}`, 88, 88, (p) => {
+    const C = EL[el], R = Spell.BURST_R * PPU, hole = [0, 0.3, 0.55, 0.72, 0.84, 0.92][step] * R, out = [0.72, 0.9, 1, 1, 1, 1][step] * R;
+    p.each((x, y) => {
+      const d = Math.hypot(x, y) + (hash(x >> 2, y >> 2) - 0.5) * 7;
+      if (d > out || d < hole) return null;
+      if (step > 2 && hash(x, y + step) < (step - 2) * 0.2) return null;
+      return d > out - 4 ? C[1] : d > (out + hole) / 2 ? C[2] : C[3];
+    });
+  });
 
   // The circle under a caster. Origin is the ring, shape the figure, path the line, element the colour.
   function sigil(runes) {
@@ -201,7 +213,7 @@
       if (o === 2) for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + TAU / 8; for (let k = -2; k <= 2; k++) p.disc(Math.cos(a + k * 0.07) * (R * PPU + 5 - Math.abs(k) * 2), Math.sin(a + k * 0.07) * (R * PPU + 5 - Math.abs(k) * 2), 0.8, C[1]); }
       if (o === 3) for (const x of [-R * PPU, R * PPU]) { p.disc(x, 0, 4, C[1]); p.disc(x, 0, 2, C[0]); }
       if (o === 4) for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; p.line(Math.cos(a) * 16, Math.sin(a) * 16, Math.cos(a) * 25, Math.sin(a) * 25, C[1], 2); }
-      if (sh) p.path(shape(sh, sh === 4 ? 0.62 : 0.95), sh === 3 ? -TAU / 4 : 0, (x, y) => (el || (x + y) & 1 ? C[1] : C[2]));
+      if (sh) p.path(shape(sh, sh === 4 ? 0.7 : 0.95), sh === 3 ? -TAU / 4 : 0, (x, y) => (el || (x + y) & 1 ? C[1] : C[2]));
       if (way) {
         const line = path((c) => {
           for (let i = 0; i <= 48; i++) {
@@ -270,5 +282,5 @@
     for (let j = -2; j <= 2; j++) { const q = (d / FINE) * TAU + j * 0.5, n = 26 - Math.abs(j) * 5; let x = 0, y = 0; for (let i = 1; i <= 4; i++) { const nx = Math.cos(q + (hash(i, j + 5) - 0.5) * 0.5) * (n * i) / 4, ny = Math.sin(q + (hash(i, j + 5) - 0.5) * 0.5) * (n * i) / 4; p.line(x, y, nx, ny, INK, i < 3 ? 2 : 1); x = nx; y = ny; } }
   }); };
 
-  Spell.Art = { KNIGHTS, EL, DIRS, dirOf, knight, knightKey, cape, sword, glove, shadow, slash, warning, bolt, sigil, pool, flame, bramble, spark, glint, logs, puff, star, ring, crack, flat };
+  Spell.Art = { blast, KNIGHTS, EL, DIRS, dirOf, knight, knightKey, cape, sword, glove, shadow, slash, warning, bolt, sigil, pool, flame, bramble, spark, glint, logs, puff, star, ring, crack, flat };
 })();

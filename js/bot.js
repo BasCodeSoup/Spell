@@ -71,13 +71,15 @@
 
       // Step out of the way of a spell that is about to arrive.
       for (const q of s.spells) {
-        if (q.who === i || q.id === saw || q.t < L.delay) continue;
+        if (q.who === i || q.cast === saw || q.t < L.delay) continue;
         const qx = me.x - q.x, qy = me.y - q.y, qd = Math.sqrt(qx * qx + qy * qy);
-        if (qd > 2.4 || qx * q.hx + qy * q.hy < 0) continue;
-        saw = q.id;
+        if (qd > (q.shape === 1 ? 3.4 : 2.4) || qx * q.hx + qy * q.hy < 0) continue;
+        saw = q.cast;
         if (rnd() < L.defend && (me.state === "free" || me.state === "rune")) {
           const side = qx * -q.hy + qy * q.hx > 0 ? 1 : -1;
-          out.mx = -q.hy * side; out.my = q.hx * side; out.dodge = true;
+          if (q.shape === 4) { out.mx = -q.hx; out.my = -q.hy; } // too wide to step around: dash through it
+          else { out.mx = -q.hy * side; out.my = q.hx * side; }
+          out.dodge = true;
           return out;
         }
       }

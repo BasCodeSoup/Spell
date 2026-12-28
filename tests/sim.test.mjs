@@ -204,18 +204,52 @@ test("casting slows you down", () => {
   assert.ok(s.players[0].y - y < 1.6 && s.players[0].y - y > 0.8, String(s.players[0].y));
 });
 
-test("the four shapes have the same area", () => {
-  for (const k of [1, 2, 3, 4]) {
-    let n = 0;
-    for (let x = -2; x < 2; x += 0.01) for (let y = -2; y < 2; y += 0.01) {
-      const d = Math.min(...S.SHAPES[k].segs.map(([a, b, c, e]) => {
-        const ex = c - a, ey = e - b, l = ex * ex + ey * ey, q = l ? Math.max(0, Math.min(1, ((x - a) * ex + (y - b) * ey) / l)) : 0;
-        return Math.hypot(x - a - ex * q, y - b - ey * q);
-      }));
-      if (d <= S.SHAPES[k].rad) n++;
-    }
-    assert.ok(Math.abs(n * 1e-4 - 1.58) < 0.08, `${k}: ${n * 1e-4}`);
-  }
+// Player 0 casts at a target; returns what hits, when, and the fight.
+function shoot(runes, gap, frames = 200, setup) {
+  const s = fight(gap);
+  if (setup) setup(s);
+  const ev = cast(s, runes, frames);
+  return { s, ev, hits: has(ev, "spellHit") };
+}
+
+test("ball bursts: also next to its target, against the wall, and leaves a pool", () => {
+  assert.equal(shoot([1, 1, 1, 2], 6).hits.length, 1);
+  const near = shoot([1, 1, 1, 2], 6, 200, (s) => { s.players[0].fx = -1; s.players[1].x = 11.2; s.players[1].y = 1.9; });
+  assert.ok(has(near.ev, "burst").length === 1 && near.hits.length === 1); // flies past, bursts on the wall beside them
+  assert.ok(near.s.marks.length >= 5);
+});
+
+test("cross hits once in full up close, and splits into four bolts further out", () => {
+  const close = shoot([1, 2, 1, 2], 4), far = shoot([1, 2, 1, 2], 8);
+  assert.equal(has(close.ev, "split").length, 0);
+  assert.equal(has(far.ev, "split").length, 1);
+  assert.ok(100 - close.s.players[1].hp > (100 - far.s.players[1].hp) * 1.5 && far.hits.length === 1);
+});
+
+test("star: more shards land up close, never more than the full damage; one parry stops them all", () => {
+  const close = shoot([1, 3, 1, 1], 1.4), far = shoot([1, 3, 1, 1], 9);
+  assert.ok(close.hits.length >= 3 && far.hits.length === 1, `${close.hits.length} ${far.hits.length}`);
+  assert.ok(100 - close.s.players[1].hp <= S.spellDamage(close.s, [1, 3, 1, 1]) + 0.01);
+  const s = fight(1.4);
+  s.players[0].runes = [1, 3, 1, 1];
+  const ev = run(s, 90, { 0: [{ cast: true }], 21: [{}, { dodge: true }] });
+  assert.ok(has(ev, "parry").length === 1 && s.players[1].hp === 100);
+});
+
+test("line hits once and carries its target along, into the wall if it is near", () => {
+  const r = shoot([1, 4, 1, 2], 5, 120);
+  assert.equal(r.hits.length, 1);
+  assert.ok(r.s.players[1].x > 5, String(r.s.players[1].x));
+  const w = shoot([1, 4, 1, 2], 4, 160, (s) => { s.players[0].x = 5; s.players[1].x = 9; });
+  assert.equal(has(w.ev, "wall").filter((e) => e.stunned).length, 1);
+});
+
+test("the paths differ: sine sweeps wide, zigzag stops at its corners, straight is fastest", () => {
+  const track = (path) => { const s = fight(20); s.players[1].y = 9; cast(s, [1, 1, path, 1], 25); const at = []; for (let f = 0; f < 170 && s.spells.length; f++) { const q = s.spells[0]; at.push([q.x, q.y, q.sx * q.sx + q.sy * q.sy]); run(s, 1); } return at; };
+  const [st, si, sp, zz] = [1, 2, 3, 4].map(track), wide = (t) => Math.max(...t.map((a) => Math.abs(a[1])));
+  assert.ok(wide(st) < 0.01 && wide(si) > 2.8 && wide(zz) < 2.1);
+  assert.ok(zz.filter((a) => a[2] === 0).length >= 20 && si.filter((a) => a[2] === 0).length === 0);
+  assert.ok(st[60][0] - st[0][0] > (si[60][0] - si[0][0]) * 1.4 && sp.length > 20);
 });
 
 test("origins: caster, mirrored behind, clone, middle", () => {
@@ -227,9 +261,9 @@ test("a straight spell does most of the damage in the game; parry and dash stop 
   let s = fight(6);
   assert.equal(has(cast(s, [1, 1, 1, 2], 80), "spellHit").length, 1);
   assert.ok(s.players[1].hp < 75 && s.players[1].hp > 55, String(s.players[1].hp));
-  s = fight(6); // the ball arrives around frame 48
+  s = fight(6); // the ball arrives around frame 55
   s.players[0].runes = [1, 1, 1, 1];
-  assert.equal(has(run(s, 80, { 0: [{ cast: true }], 44: [{}, { dodge: true }] }), "parry").length, 1);
+  assert.equal(has(run(s, 80, { 0: [{ cast: true }], 50: [{}, { dodge: true }] }), "parry").length, 1);
   assert.equal(s.players[1].hp, 100);
 });
 
@@ -238,7 +272,7 @@ test("every one of the 256 spells flies, stays finite and ends", () => {
   for (let n = 0; n < 256; n++) {
     const r = [n & 3, (n >> 2) & 3, (n >> 4) & 3, n >> 6].map((v) => v + 1);
     const s = fight(7);
-    const ev = cast(s, r, 330);
+    const ev = cast(s, r, 380);
     assert.equal(has(ev, "release").length, 1, String(r));
     assert.equal(s.spells.length, 0, String(r));
     for (const p of s.players) assert.ok(Number.isFinite(p.x + p.y + p.hp));
@@ -334,7 +368,7 @@ test("more ground covered means less damage, and no path runs away with the aren
     const area = [1, 2, 3, 4].map((p) => S.SWEPT[sh * 10 + p]);
     console.log(S.RUNES[1].options[sh - 1], area.map((a, i) => `${S.RUNES[2].options[i]} ${(100 * a / arena).toFixed(0)}% ${S.spellDamage(s, [1, sh, i + 1, 2]).toFixed(0)}dmg`).join(", "));
     assert.ok(Math.max(...area) / Math.min(...area) < 2, String(area));
-    assert.ok(Math.max(...area) < arena * 0.18);
+    assert.ok(Math.max(...area) < arena * 0.25);
   }
   const all = [];
   for (let sh = 1; sh <= 4; sh++) for (let p = 1; p <= 4; p++) all.push([S.SWEPT[sh * 10 + p], S.spellDamage(s, [1, sh, p, 2])]);

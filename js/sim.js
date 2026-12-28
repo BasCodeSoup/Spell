@@ -58,15 +58,27 @@
     { name: "Path", options: ["Straight", "Sine", "Spiral", "Zigzag"] },
     { name: "Element", options: ["Water", "Fire", "Grass", "Electric"] },
   ];
-  // Every shape covers the same area, 1.6 square units. segs are the bones of the shape
-  // [x0, y0, x1, y1], x along the flight, y across it; rad is their thickness.
-  // Wider shapes fly slower.
+  // The shape decides how a spell hits:
+  //   ball   one slow orb that bursts on whatever it reaches, or at the end of its way
+  //   cross  hits once in full, or splits into four bolts after a while
+  //   star   five fast shards in a fan
+  //   line   a wide, slow wave that is not stopped by a hit but carries you along
+  // segs are the bones of the outline [x0, y0, x1, y1], x along the flight, y across it; rad is
+  // their thickness. share = part of the spell's damage in one hit, drops and dropR = the marks
+  // it leaves, gap = the least distance between them, range = how far it flies.
   const SHAPES = {
-    1: { rad: 0.71, segs: [[0, 0, 0, 0]], speed: 11.5, drops: [0], dropR: 0.7 },
-    2: { rad: 0.25, segs: [[-0.72, 0, 0.72, 0], [0, -0.72, 0, 0.72]], speed: 10, drops: [0], dropR: 0.8 },
-    3: { rad: 0.18, segs: [[0, 0, 0.87, 0], [0, 0, 0.27, 0.83], [0, 0, -0.7, 0.51], [0, 0, -0.7, -0.51], [0, 0, 0.27, -0.83]], speed: 10, drops: [0], dropR: 0.8 },
-    4: { rad: 0.25, segs: [[0, -1.35, 0, 1.35]], speed: 8, drops: [-1, 0, 1], dropR: 0.5 },
+    1: { rad: 0.8, segs: [[0, 0, 0, 0]], speed: 6.8, share: 1, drops: [0], dropR: 0.55, gap: 1.1, range: 99 },
+    2: { rad: 0.25, segs: [[-0.72, 0, 0.72, 0], [0, -0.72, 0, 0.72]], speed: 9.5, share: 1, drops: [0], dropR: 0.7, gap: 0.8, range: 99 },
+    3: { rad: 0.26, segs: [[-0.15, 0, 0.15, 0]], speed: 13, share: 0.35, drops: [0], dropR: 0.42, gap: 1.5, range: 12 },
+    4: { rad: 0.3, segs: [[0, -1.9, 0, 1.9]], speed: 5.4, share: 0.8, drops: [-1.45, 0, 1.45], dropR: 0.6, gap: 1.2, range: 99 },
+    5: { rad: 0.26, segs: [[-0.35, 0, 0.35, 0]], speed: 11, share: 0.5, drops: [0], dropR: 0.5, gap: 0.9, range: 5.5 }, // what a cross splits into
   };
+  const BURST_R = 2.3;
+  const SPLIT_AT = 4.5;
+  const CARRY = 50; // the most frames a line can push you
+  const PATH_SPEED = { 1: 1.35, 2: 0.9, 3: 1, 4: 2.1 };
+  const SINE_WIDE = 3, SINE_LONG = 12;
+  const ZIG_WIDE = 1.9, ZIG_LEG = 3, ZIG_STOP = 11; // sharp dashes, with a stop at each corner
   // gap = distance between marks left on the floor, last = how long they stay, in frames.
   const ELEMENTS = {
     1: { dmg: 20, pos: 20, stun: 26, kb: 24, gap: 0.8, last: 900 },
@@ -89,9 +101,9 @@
   const CAST_FRAMES = 24; // the short cast when the finished spell is triggered
   const CAST_LAG = 14;
   const CASTING_SPEED = 0.35; // walking speed while a rune or spell is being cast
-  const SPELL_LIFE = 260;
+  const SPELL_LIFE = 340;
   const SPIRAL_REACH = 4.2; // a spiral ends this far from where it began
-  const AREA_NORM = 32; // square units; a spell that sweeps this much does its plain damage
+  const AREA_NORM = 34; // square units; a spell that sweeps this much does its plain damage
 
   // Lights stun a little less each time in one combo, so nobody can be locked down for ever.
   const COMBO_STUN = [1, 0.92, 0.58, 0.33];
@@ -119,6 +131,7 @@
       state: "free", t: 0, move: null, resolved: false, landed: -1, attackId: 0, side: 1,
       dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, sinceDash: 99, noAttack: 0,
       stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0, hold: 0, wait: 0,
+      struck: 0, taken: 0, shrug: 0, // the last spell that hit, how much of it, and the last one parried
       runes: [], rune: 0, bufRune: 0, clone: null, shockCd: 0,
     };
   }
@@ -390,64 +403,101 @@
     return { x, y, dx, dy };
   }
 
+  // The things that fly when a spell is released.
+  function volley(shape, path, el, who, cast, o) {
+    const one = (turnBy) => {
+      const c = sin(turnBy + PI / 2), n = sin(turnBy), dx = o.dx * c - o.dy * n, dy = o.dy * c + o.dx * n;
+      return { id: 0, cast, who, shape, el, path, ox: o.x, oy: o.y, dx, dy, x: o.x, y: o.y, hx: dx, hy: dy, sx: 0, sy: 0, along: 0, dist: 0, turn: 0, t: 0, wait: 0, mark: 1.2, pushed: 0, hit: false, split: 0 };
+    };
+    if (shape !== 3) return [one(0)];
+    // On a spiral the shards leave in all directions, otherwise in a fan.
+    return [-2, -1, 0, 1, 2].map((k) => one(path === 3 ? (k * 2 * PI) / 5 : k * 0.27));
+  }
+  // The four bolts of a cross, along its arms.
+  const quarters = (q) => [[q.hx, q.hy], [-q.hy, q.hx], [q.hy, -q.hx], [-q.hx, -q.hy]].map(([dx, dy]) => {
+    const [b] = volley(5, 1, q.el, q.who, q.cast, { x: q.x, y: q.y, dx, dy });
+    b.split = q.path; // remembers the path it came from, for its damage
+    return b;
+  });
+
   // How much floor each shape and path sweeps in one flight from near the edge, measured
   // here from the real flight so it stays right when a shape or path is changed.
   const SWEPT = {};
   function measure() {
     const G = 0.25, n = Math.ceil(ARENA_R / G), w = 2 * n + 1;
     for (let shape = 1; shape <= 4; shape++) for (let path = 1; path <= 4; path++) {
-      const q = { shape, path, ox: -5, oy: 0, dx: 1, dy: 0, x: -5, y: 0, hx: 1, hy: 0, dist: 0, turn: 0, t: 0 };
       const seen = new Uint8Array(w * w);
       let cells = 0;
-      while (q.t < SPELL_LIFE && !ended(q)) {
-        fly(q);
-        const cx = Math.round(q.x / G), cy = Math.round(q.y / G);
-        for (let a = cx - 7; a <= cx + 7; a++) for (let b = cy - 7; b <= cy + 7; b++) {
+      const cover = (x, y, reach, test) => {
+        const cx = Math.round(x / G), cy = Math.round(y / G), k = Math.ceil(reach / G);
+        for (let a = cx - k; a <= cx + k; a++) for (let b = cy - k; b <= cy + k; b++) {
           if (a * a + b * b > (n - 1) * (n - 1) || seen[(a + n) * w + b + n]) continue;
-          if (spellTouches(q, { x: a * G, y: b * G }, 0)) { seen[(a + n) * w + b + n] = 1; cells++; }
+          if (test(a * G, b * G)) { seen[(a + n) * w + b + n] = 1; cells++; }
         }
+      };
+      const todo = volley(shape, path, 1, 0, 0, { x: -5, y: 0, dx: 1, dy: 0 });
+      while (todo.length) {
+        const q = todo.pop();
+        while (!ended(q) && !(shape === 2 && q.shape === 2 && q.dist >= SPLIT_AT)) {
+          fly(q);
+          cover(q.x, q.y, shape === 4 ? 2.3 : 1.1, (x, y) => spellTouches(q, { x, y }, 0));
+        }
+        if (q.shape === 2 && q.dist >= SPLIT_AT) todo.push(...quarters(q));
+        if (shape === 1) cover(q.x, q.y, BURST_R, (x, y) => (x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) < BURST_R * BURST_R);
       }
       SWEPT[shape * 10 + path] = cells * G * G;
     }
   }
-  const ended = (q) => (q.path === 3 ? 0.55 * q.turn > SPIRAL_REACH : q.x * q.x + q.y * q.y > ARENA_R * ARENA_R);
+  // Swinging paths may lean out over the edge and come back; what counts is the line they follow.
+  function ended(q) {
+    if (q.t >= SPELL_LIFE || q.dist > SHAPES[q.shape].range) return true;
+    if (q.path === 3) return 0.55 * q.turn > SPIRAL_REACH;
+    const x = q.ox + q.dx * q.along, y = q.oy + q.dy * q.along;
+    return x * x + y * y > ARENA_R * ARENA_R;
+  }
 
   // Twice the area is half the damage, within limits.
-  const power = (shape, path) => Math.max(0.5, Math.min(1.4, AREA_NORM / SWEPT[shape * 10 + path]));
-  const spellDamage = (s, runes) => ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * s.cfg.spell;
+  const power = (shape, path) => Math.max(0.65, Math.min(1.35, AREA_NORM / SWEPT[shape * 10 + path]));
+  const strength = (q) => (q.shape === 5 ? power(2, q.split) : power(q.shape, q.path));
+  // The most a whole spell can do to one fighter; the shards of a star add up to it.
+  const spellDamage = (s, runes) => ELEMENTS[runes[3]].dmg * power(runes[1], runes[2]) * (runes[1] === 4 ? SHAPES[4].share : 1) * s.cfg.spell;
 
   function release(s, p, i) {
-    const o = spellStart(s, i), [origin, shape, path, el] = p.runes;
-    s.spells.push({ id: s.nextId++, who: i, shape, el, path, ox: o.x, oy: o.y, dx: o.dx, dy: o.dy, x: o.x, y: o.y, hx: o.dx, hy: o.dy, dist: 0, turn: 0, t: 0, mark: 1.2 });
-    s.events.push({ type: "release", who: i, el, origin, x: o.x, y: o.y });
+    const o = spellStart(s, i), [origin, shape, path, el] = p.runes, cast = s.nextId++;
+    for (const q of volley(shape, path, el, i, cast, o)) { q.id = s.nextId++; s.spells.push(q); }
+    s.events.push({ type: "release", who: i, el, origin, shape, x: o.x, y: o.y });
     p.runes = [];
     p.clone = null;
   }
 
   function fly(q) {
-    const v = SHAPES[q.shape].speed / FPS;
-    let along, across = 0;
+    const v = (SHAPES[q.shape].speed * PATH_SPEED[q.path]) / FPS;
+    let across = 0;
+    q.t++;
+    if (q.wait > 0) { q.wait--; q.sx = q.sy = 0; return; }
     if (q.path === 3) { // opens outwards around the place it came from
+      q.turn += v / Math.max(0.55 * q.turn, 0.9);
       const r = 0.55 * q.turn;
-      q.turn += v / Math.max(r, 0.9);
-      const r2 = 0.55 * q.turn;
-      along = r2 * sin(q.turn + PI / 2);
-      across = r2 * sin(q.turn);
-    } else {
-      along = q.dist + v;
-      if (q.path === 2) across = 1.7 * sin((along * 2 * PI) / 7);
-      if (q.path === 4) {
-        const k = along / 5 + 0.25, f = k - Math.floor(k); // triangle wave
-        across = 1.8 * (f < 0.5 ? 4 * f - 1 : 3 - 4 * f);
-      }
-    }
-    q.dist += v;
-    const x = q.ox + q.dx * along - q.dy * across, y = q.oy + q.dy * along + q.dx * across;
-    const mx = x - q.x, my = y - q.y, l = Math.sqrt(mx * mx + my * my);
-    if (l > 0.0001) { q.hx = mx / l; q.hy = my / l; }
+      q.along = r * sin(q.turn + PI / 2);
+      across = r * sin(q.turn);
+    } else if (q.path === 2) { // a wide sweep to one side and back, at an even pace
+      const w = (2 * PI) / SINE_LONG, slope = SINE_WIDE * w * sin(q.along * w + PI / 2);
+      q.along += v / Math.sqrt(1 + slope * slope);
+      across = SINE_WIDE * sin(q.along * w);
+    } else if (q.path === 4) {
+      const corner = ZIG_LEG * (q.turn + 0.5);
+      q.along += (v * ZIG_LEG) / Math.sqrt(ZIG_LEG * ZIG_LEG + 4 * ZIG_WIDE * ZIG_WIDE);
+      if (q.along >= corner) { q.along = corner; q.turn++; q.wait = ZIG_STOP; }
+      const k = q.along / (2 * ZIG_LEG) + 0.25, f = k - Math.floor(k); // triangle wave
+      across = ZIG_WIDE * (f < 0.5 ? 4 * f - 1 : 3 - 4 * f);
+    } else q.along += v;
+    const x = q.ox + q.dx * q.along - q.dy * across, y = q.oy + q.dy * q.along + q.dx * across;
+    q.sx = x - q.x; q.sy = y - q.y;
+    const l = Math.sqrt(q.sx * q.sx + q.sy * q.sy);
+    if (l > 0.0001) { q.hx = q.sx / l; q.hy = q.sy / l; }
     q.x = x;
     q.y = y;
-    q.t++;
+    q.dist += l;
   }
 
   function spellTouches(q, p, size) {
@@ -464,7 +514,7 @@
 
   function leaveMark(s, q, x, y, r) {
     if (x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2)) return;
-    s.marks.push({ id: s.nextId++, src: q.id, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * Math.sqrt(power(q.shape, q.path))) });
+    s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * Math.sqrt(strength(q))) });
     if (s.marks.length > 320) s.marks.shift();
   }
 
@@ -567,49 +617,90 @@
   }
   const hidden = (s, p) => inMark(s, p, [STEAM]);
 
+  // A spell reaches a fighter. Returns true when it was parried.
+  function strike(s, q, p, nx, ny) {
+    if (p.shrug === q.cast) return true;
+    if (guards(s, p)) { // a counter blocks a spell too, but there is nobody near to answer
+      p.shrug = q.cast; // all of it, also the shards still on their way
+      setState(p, "free");
+      s.freeze = Math.max(s.freeze, Math.round(6 * s.cfg.hitstop));
+      s.events.push({ type: "parry", who: 1 - q.who, x: q.x, y: q.y });
+      return true;
+    }
+    const E = ELEMENTS[q.el], S = SHAPES[q.shape];
+    if (p.struck !== q.cast) { p.struck = q.cast; p.taken = 0; }
+    const share = Math.min(S.share, 1 - p.taken), small = S.share < 0.6;
+    if (share <= 0.001) return false;
+    p.taken += share;
+    const l = Math.sqrt(nx * nx + ny * ny);
+    if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
+    hurt(s, p, E.dmg * strength(q) * share * s.cfg.spell, E.pos * share, small ? E.stun * 0.6 : E.stun);
+    const kb = E.kb * (small ? 0.4 : q.shape === 4 ? 0.2 : 1);
+    p.kx = nx * kb; p.ky = ny * kb;
+    s.freeze = Math.max(s.freeze, Math.round((small ? 3 : 9) * s.cfg.hitstop));
+    s.events.push({ type: "spellHit", who: q.who, target: 1 - q.who, el: q.el, shape: q.shape, small, x: p.x, y: p.y, nx, ny, power: kb });
+    if (q.shape !== 1) for (const [ox, oy] of small ? [[0, 0]] : [[0, 0], [0.9, 0], [-0.45, 0.8], [-0.45, -0.8]]) leaveMark(s, q, p.x + ox, p.y + oy, small ? 0.6 : 0.8);
+    return false;
+  }
+
+  function burst(s, q) {
+    const d = Math.sqrt(q.x * q.x + q.y * q.y), max = ARENA_R - 0.4;
+    if (d > max) { q.x *= max / d; q.y *= max / d; }
+    const p = s.players[1 - q.who], dx = p.x - q.x, dy = p.y - q.y, near = (m, r) => (m.x - q.x) * (m.x - q.x) + (m.y - q.y) * (m.y - q.y) < r * r;
+    const covered = shielded(s, q, p);
+    for (const m of s.marks) if (m.src !== q.cast && m.el !== q.el && near(m, BURST_R + m.r * 0.5)) affect(s, m, q.el, q.cast);
+    breakBarriers(s, (m) => m.src !== q.cast && m.from !== q.cast && near(m, BURST_R));
+    s.events.push({ type: "burst", who: q.who, el: q.el, x: q.x, y: q.y, r: BURST_R });
+    if (s.phase === "fight" && !covered && !passes(p) && near(p, BURST_R + BODY_R)) strike(s, q, p, dx + q.hx * 0.6, dy + q.hy * 0.6);
+    leaveMark(s, q, q.x, q.y, 0.9);
+    for (let i = 0; i < 6; i++) leaveMark(s, q, q.x + 1.35 * sin((i * PI) / 3 + PI / 2), q.y + 1.35 * sin((i * PI) / 3), 0.8);
+  }
+
   function moveSpells(s) {
+    const born = [];
     for (const q of s.spells) {
-      const S = SHAPES[q.shape], E = ELEMENTS[q.el];
+      const S = SHAPES[q.shape], E = ELEMENTS[q.el], p = s.players[1 - q.who];
       fly(q);
       if (q.dist >= q.mark) {
-        q.mark += E.gap;
-        for (const o of S.drops) leaveMark(s, q, q.x - q.hy * o, q.y + q.hx * o, E.dropR || S.dropR);
+        q.mark += Math.max(E.gap, S.gap);
+        for (const o of S.drops) leaveMark(s, q, q.x - q.hy * o, q.y + q.hx * o, E.dropR ? E.dropR * (S.dropR < 0.5 ? 0.6 : 1) : S.dropR);
       }
-      for (const m of s.marks) if (m.src !== q.id && m.el !== q.el && spellTouches(q, m, m.r * 0.7)) affect(s, m, q.el, q.id);
+      for (const m of s.marks) if (m.src !== q.cast && m.el !== q.el && spellTouches(q, m, m.r * 0.7)) affect(s, m, q.el, q.cast);
       // A barrier stops a spell and breaks, except the ones this spell has just made.
-      const wall = s.marks.find((m) => m.el === BARRIER && m.src !== q.id && m.from !== q.id && spellTouches(q, m, barrierSize(m)));
+      const wall = s.marks.find((m) => m.el === BARRIER && m.src !== q.cast && m.from !== q.cast && spellTouches(q, m, barrierSize(m)));
+      const out = q.x * q.x + q.y * q.y > ARENA_R * ARENA_R, touching = s.phase === "fight" && !out && !passes(p) && spellTouches(q, p);
       if (wall) {
         q.done = true;
-        breakBarriers(s, (m) => (m.x - wall.x) * (m.x - wall.x) + (m.y - wall.y) * (m.y - wall.y) < 1.7);
-        continue;
-      }
-      const p = s.players[1 - q.who];
-      const out = q.x * q.x + q.y * q.y > ARENA_R * ARENA_R;
-      if (q.t > SPELL_LIFE || ended(q)) q.done = true;
-      else if (s.phase === "fight" && !out && !passes(p) && spellTouches(q, p)) {
+        if (q.shape !== 1) breakBarriers(s, (m) => (m.x - wall.x) * (m.x - wall.x) + (m.y - wall.y) * (m.y - wall.y) < 1.7);
+      } else if (ended(q)) q.done = true;
+      else if (q.shape === 4 && q.hit) {
+        if (touching && q.pushed < CARRY) carry(s, q, p);
+      } else if (touching) {
+        const dx = p.x - q.x, dy = p.y - q.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (q.shape === 1) q.done = true;
+        else if (strike(s, q, p, q.shape === 4 ? q.hx : dx / d + q.hx, q.shape === 4 ? q.hy : dy / d + q.hy)) q.done = true;
+        else if (q.shape === 4) q.hit = true;
+        else q.done = true;
+      } else if (q.shape === 2 && q.dist >= SPLIT_AT) {
         q.done = true;
-        if (guards(s, p)) { // a counter blocks a spell too, but there is nobody near to answer
-          setState(p, "free");
-          s.freeze = Math.max(s.freeze, Math.round(6 * s.cfg.hitstop));
-          s.events.push({ type: "parry", who: 1 - q.who, x: q.x, y: q.y });
-        } else {
-          let nx = p.x - q.x, ny = p.y - q.y;
-          const d = Math.sqrt(nx * nx + ny * ny) || 1;
-          nx = nx / d + q.hx; ny = ny / d + q.hy;
-          const l = Math.sqrt(nx * nx + ny * ny);
-          if (l < 0.01) { nx = q.hx; ny = q.hy; } else { nx /= l; ny /= l; }
-          hurt(s, p, spellDamage(s, [0, q.shape, q.path, q.el]), E.pos, E.stun);
-          p.kx = nx * E.kb; p.ky = ny * E.kb;
-          for (const [ox, oy] of [[0, 0], [0.9, 0], [-0.45, 0.8], [-0.45, -0.8]]) leaveMark(s, q, p.x + ox, p.y + oy, 0.8);
-          s.freeze = Math.max(s.freeze, Math.round(9 * s.cfg.hitstop));
-          s.events.push({ type: "spellHit", who: q.who, target: 1 - q.who, el: q.el, x: p.x, y: p.y, nx, ny, power: E.kb });
-        }
+        for (const b of quarters(q)) { b.id = s.nextId++; born.push(b); }
+        s.events.push({ type: "split", who: q.who, el: q.el, x: q.x, y: q.y });
       }
+      if (q.done && q.shape === 1) burst(s, q);
     }
-    s.spells = s.spells.filter((q) => !q.done);
+    s.spells = s.spells.filter((q) => !q.done).concat(born);
     for (const m of s.marks) m.t--;
     s.marks = s.marks.filter((m) => m.t > 0);
     react(s);
+  }
+
+  // The wave carries whoever it hit, and presses them hard into the wall.
+  function carry(s, q, p) {
+    q.pushed++;
+    p.x += q.sx; p.y += q.sy;
+    const d = Math.sqrt(p.x * p.x + p.y * p.y);
+    if (d > ARENA_R - BODY_R && p.state === "stun" && !p.walled && (p.x * q.hx + p.y * q.hy) / d > 0.5) { p.kx = q.hx * 20; p.ky = q.hy * 20; }
+    wall(s, p, 1 - q.who);
   }
 
   // The safe part of a dash also skips over the floor.
@@ -810,5 +901,5 @@
     return s;
   }
 
-  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, SWEPT, spellDamage });
+  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, SWEPT, BURST_R, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

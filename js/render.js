@@ -19,7 +19,7 @@
   const cam = { x: 0, y: 0, z: 1, set: false };
   let seenAt = [null, null];
   let shake = 0, kickX = 0, kickY = 0;
-  let bits = [], words = [], pollen = [], ghosts = [], cracks = [];
+  let bits = [], words = [], pollen = [], ghosts = [], cracks = [], blasts = [];
   const look = [fresh(), fresh()];
   const view = { hitboxes: false };
   let padL = 0, padR = 0; // room beside the arena for thumbs, on a phone held sideways
@@ -141,10 +141,16 @@
       if (e.type === "release") { burst(e.x, e.y, 16, 7, EL[e.el].slice(1), 2); wave(e.x, e.y, 1.6, 0.06, EL[e.el][2]); }
       if (e.type === "spellHit") {
         look[e.target].flash = 1;
-        burst(e.x, e.y, 44, 13, EL[e.el].slice(1), 2);
-        wave(e.x, e.y, 2.4, 0.045, EL[e.el][2]); wave(e.x, e.y, 1.5, 0.06);
-        jolt(0.4, e, 0.4);
+        burst(e.x, e.y, e.small ? 14 : 40, e.small ? 9 : 13, EL[e.el].slice(1), 2);
+        wave(e.x, e.y, e.small ? 1.1 : 2.2, e.small ? 0.08 : 0.045, EL[e.el][2]);
+        jolt(e.small ? 0.14 : 0.4, e, e.small ? 0.12 : 0.4);
       }
+      if (e.type === "burst") {
+        blasts.push({ x: e.x, y: e.y, r: e.r, el: e.el, life: 1 });
+        burst(e.x, e.y, 46, 15, EL[e.el].slice(1), 3);
+        wave(e.x, e.y, e.r + 0.5, 0.05, EL[e.el][2]); jolt(0.3);
+      }
+      if (e.type === "split") { burst(e.x, e.y, 18, 9, EL[e.el].slice(1), 2); wave(e.x, e.y, 1.2, 0.08, EL[e.el][2]); }
       if (e.type === "crack") { burst(e.x, e.y, 22, 9, ["#8f5a2f", "#bd8246", "#e6bf7c"], 2); jolt(0.15); }
       if (e.type === "clank") burst(e.x, e.y, 8, 7, ["#e6bf7c", "#bd8246"], 1);
       if (e.type === "react") burst(e.x, e.y, 10, 5, { 2: ["#ffd257"], 5: ["#fff7b0"], 6: ["#ffffff"], 7: ["#b8ee6a"] }[e.el], 2);
@@ -239,11 +245,15 @@
 
   function spells(s, a) {
     for (const q of s.spells) {
-      const v = (Spell.SHAPES[q.shape].speed / 60) * a, x = q.x + q.hx * v, y = q.y + q.hy * v, C = EL[q.el];
-      const ang = Math.atan2(q.hy, q.hx), b = Art.bolt(q.shape, q.el, ang, (s.frame >> 2) % 3), key = `bo${q.shape}|${q.el}|${ang.toFixed(1)}|0`;
-      g.globalAlpha = 0.3; put(Art.flat(Art.bolt(q.shape, q.el, Math.round(ang * 10) / 10, 0), key, "#26304a"), x, y + 0.35);
+      const x = q.x + q.sx * a, y = q.y + q.sy * a, C = EL[q.el], star = q.shape === 3;
+      const ang = star ? s.frame * 0.3 + q.id : Math.atan2(q.hy, q.hx), kind = star ? 6 : q.shape, b = Art.bolt(kind, q.el, ang, (s.frame >> 2) % 3), key = `bo${kind}|${q.el}|${(((ang % TAU) + TAU) % TAU).toFixed(1)}|0`;
+      g.globalAlpha = 0.3; put(Art.flat(Art.bolt(kind, q.el, Math.round((((ang % TAU) + TAU) % TAU) * 10) / 10, 0), key, "#26304a"), x, y + 0.35);
       g.globalAlpha = 1; put(b, x, y - 0.1);
-      if (s.freeze <= 0) for (let j = 0; j < 2; j++) bits.push({ x: x + (Math.random() - 0.5), y: y + (Math.random() - 0.5), vx: -q.hx * 3 + (Math.random() - 0.5) * 3, vy: -q.hy * 3 + (Math.random() - 0.5) * 3, life: 1, fade: 0.06, col: C[1 + (j + s.frame) % 3], size: 2 });
+      if (q.shape === 1 && !calm) put(Art.ring(Math.round((0.95 + 0.08 * Math.sin(s.frame * 0.4)) * PPU), C[2]), x, y - 0.1);
+      if (s.freeze <= 0) for (let j = 0; j < (q.shape === 3 || q.shape === 5 ? 1 : 2); j++) {
+        const w = q.shape === 4 ? (Math.random() - 0.5) * 3.6 : (Math.random() - 0.5);
+        bits.push({ x: x - q.hy * w, y: y + q.hx * w, vx: -q.hx * 3 + (Math.random() - 0.5) * 3, vy: -q.hy * 3 + (Math.random() - 0.5) * 3, life: 1, fade: 0.06, col: C[1 + (j + s.frame) % 3], size: 2 });
+      }
     }
   }
 
@@ -371,6 +381,11 @@
     standing.sort((p, q) => p.y - q.y).forEach((q) => q.show());
     steam(s);
     look.forEach((L, i) => { if (L.trail > 0.02 && L.trailMove && MOVES[L.trailMove].shape !== "counter") put(Art.slash(i, L.trailMove, L.ang, L.trail), L.tx, L.ty); });
+    for (const q of blasts) { // where an orb burst: a disc that thins out from the middle
+      put(Art.blast(q.el, Math.min(5, Math.floor((1 - q.life) * 6))), q.x, q.y);
+      q.life -= 0.055 * f;
+    }
+    blasts = blasts.filter((q) => q.life > 0);
     spells(s, stopped ? 0 : a);
 
     for (const b of bits) {
@@ -420,7 +435,7 @@
     words = words.filter((w) => w.life > 0);
   }
 
-  function reset() { bits = []; words = []; ghosts = []; cracks = []; shake = 0; look[0] = fresh(); look[1] = fresh(); cam.set = false; seenAt = [null, null]; }
+  function reset() { bits = []; blasts = []; words = []; ghosts = []; cracks = []; shake = 0; look[0] = fresh(); look[1] = fresh(); cam.set = false; seenAt = [null, null]; }
 
   Spell.View = { cam, init, resize, draw, react, reset, toScreen, view };
 })();
