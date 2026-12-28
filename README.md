@@ -1,5 +1,5 @@
 # Spell
-Top-down 2D duel of swords and rune spells, in medieval pixel art.
+Top-down 2D game of swords and rune spells, in medieval pixel art: duels, and a small world to explore on your own.
 
 **[Play it in your browser](https://bascodesoup.github.io/Spell/)**, against the bot, a friend on a controller, or a practice dummy.
 
@@ -8,8 +8,12 @@ To run it yourself, open `index.html` in a browser; there is no build step.
 - `js/sim.js` fight rules, 60 steps a second, deterministic, no drawing or devices. Move numbers are in `MOVES`, tunable ones in `DEFAULTS`.
 - `js/bot.js` bot, `js/input.js` keyboard, mouse, touch and controllers, `js/render.js` drawing, `js/synth.js` makes the sound effects from noise and struck tones (no recordings), `js/audio.js` plays them, `js/main.js` menus and loop.
 - The pixel art is drawn in code, 16 art pixels per unit of the arena: `js/pixels.js` pixel buffer and sprite cache, `js/scene.js` meadow, wall and surroundings, `js/sprites.js` knights, swords, spells and ground effects. `js/render.js` puts it together and scales it up.
+- The adventure runs on the same fight rules, with more fighters and a grid of tiles instead of an arena (`s.world` in `js/sim.js`). `js/world.js` has the maps, monsters, gear, runes, growth and saving, without any drawing; `js/worldart.js` paints it; `js/adventure.js` has its bars and screens.
+- Adding to the adventure: a monster is a row in `MONSTERS`, gear a row in `GEAR`, a place a function in `MAPS`, all in `js/world.js`. New looks go in `LOOKS` in `js/sprites.js`.
+- Growth is planned for level 40: `curve()` goes from 0.6 to about 5 times a duel fighter. Levels up to about 12 have monsters now.
+- Progress is saved in the browser under `spell.adventure`.
 - `archive/` holds the page and renderer from before the pixel art.
-- Tests: `node --test tests/sim.test.mjs`
+- Tests: `node --test tests/sim.test.mjs tests/world.test.mjs`
 - Spell balance: `node tests/balance.mjs` casts every shape on every path at moving targets; the numbers it leads to are in `BALANCE` in `js/sim.js`
 - Spells live in `js/sim.js` too: `RUNES`, `SHAPES`, `ELEMENTS`. Marks left on the floor are in `state.marks`; `affect` and `react` hold the element reactions.
 - Arenas are the `ARENAS` table in `js/sim.js`: with or without an edge, pillars and walls, holes and fire grates. The menu lists whatever is in the table; `js/scene.js` paints the ground by arena name.

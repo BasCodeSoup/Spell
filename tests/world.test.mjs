@@ -1,0 +1,102 @@
+// Run with: node --test tests/world.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import "../js/sim.js";
+import "../js/world.js";
+const S = globalThis.Spell, W = S.World;
+const seeded = (n) => () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
+const start = (H = W.newHero(), seed = 7) => W.create(H, seeded(seed));
+
+// Tiles that can be walked to from a point.
+function reach(L, x, y) {
+  const seen = new Set([Math.floor(y) * L.w + Math.floor(x)]), line = [...seen];
+  for (const i of line) for (const j of [i - 1, i + 1, i - L.w, i + L.w]) if (!L.solid[j] && !seen.has(j)) { seen.add(j); line.push(j); }
+  return (u, v) => seen.has(Math.floor(v) * L.w + Math.floor(u));
+}
+
+test("everything on every map can be reached, and nobody walks off it", () => {
+  for (const [id, x, y] of [["home", 6, 5], ["world", 13, 32.6], ["cave", 8.5, 37]]) {
+    const L = W.mapOf(id), can = reach(L, x, y);
+    for (let i = 0; i < L.w; i++) assert.ok(!can(i, 0) && !can(i, L.h - 1), id);
+    for (let j = 0; j < L.h; j++) assert.ok(!can(0, j) && !can(L.w - 1, j), id);
+    for (const q of L.portals) { assert.ok(can(q.x, q.y), `${id} door`); const M = W.mapOf(q.to); assert.ok(!M.solid[Math.floor(q.ty) * M.w + Math.floor(q.tx)], `${id} arrival`); }
+    for (const q of L.spawns) assert.ok(can(q.x, q.y), `${id} ${q.type} ${q.x},${q.y}`);
+    for (const t of L.things) assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => can(t.x + a, t.y + b)), `${id} ${t.type} ${t.x},${t.y}`);
+  }
+});
+
+test("an adventurer starts below a duel fighter and can end about five times as strong", () => {
+  const H = W.newHero(), k = W.kitOf(H);
+  assert.ok(k.hp < 70 && k.blade < 0.7 && k.spell < 0.8);
+  // Focused on strength and vitality, with gear of the same level that helps both.
+  const at = (level, q) => { const n = ((level - 1) * W.POINTS + 5 * Math.round((1 + level * 0.35) * (1 + q * 0.2))) / 2; return W.curve(n); };
+  assert.ok(at(4, 0) < 1 && at(9, 1) > 1, `${at(4, 0)} ${at(9, 1)}`);
+  assert.ok(at(W.TOP_LEVEL, 3) > 4.5 && at(W.TOP_LEVEL, 3) < 5.8, String(at(W.TOP_LEVEL, 3)));
+});
+
+test("only runes you own can be cast", () => {
+  const a = start(), p = a.s.players[0];
+  const press = (o, n) => { const ev = []; for (let i = 0; i < n; i++) { W.step(a, { ...S.NO_INPUT, ...(i ? {} : o) }); ev.push(...a.s.events); } return ev; };
+  assert.ok(press({ rune: 3 }, 90).some((e) => e.type === "locked"));
+  assert.equal(p.runes.length, 0);
+  for (const r of [1, 1, 1, 2]) press({ rune: r }, 90);
+  assert.deepEqual(p.runes, [1, 1, 1, 2]);
+  assert.ok(press({ cast: true, ay: -1 }, 40).some((e) => e.type === "release"));
+});
+
+test("doors lead somewhere and back, and do not bounce", () => {
+  const a = start();
+  const walk = (my, n) => { for (let i = 0; i < n && !a.s.events.some((e) => e.type === "travel"); i++) W.step(a, { ...S.NO_INPUT, my }); };
+  walk(1, 200); assert.equal(a.map.id, "world");
+  a.s.events = []; for (let i = 0; i < 60; i++) W.step(a, S.NO_INPUT);
+  assert.equal(a.map.id, "world");
+  a.s.events = []; walk(-1, 200); assert.equal(a.map.id, "home");
+});
+
+test("nobody is thrown through a wall", () => {
+  const a = start(), p = a.s.players[0];
+  for (let k = 0; k < 40; k++) {
+    Object.assign(p, { x: 6, y: 5, kx: Math.cos(k) * 60, ky: Math.sin(k) * 60 });
+    a.gate = true;
+    for (let i = 0; i < 40; i++) { W.step(a, S.NO_INPUT); a.gate = true; assert.ok(!S.tile(a.s, p.x, p.y), `${p.x},${p.y}`); }
+  }
+});
+
+test("levels, gear, runes and storage keep everything", () => {
+  const a = start(), H = a.H;
+  W.gain(a, W.need(1) + W.need(2) + 5);
+  assert.deepEqual([H.level, H.xp, H.points], [3, 5, 6]);
+  const hp = a.s.players[0].kit.hp; W.spend(a, "vit"); assert.ok(a.s.players[0].kit.hp > hp); assert.equal(H.points, 5);
+  H.bag.push(W.makeGear("axe", 5, 1, seeded(3)), W.makeRune(3, 2, 2, "fierce"));
+  W.equip(a, 0); assert.equal(H.gear.weapon.base, "axe"); assert.equal(H.bag[0].base, "sword");
+  W.equip(a, 1); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.bag.length, 2);
+  W.move(a, 0, false); assert.equal(H.store.length, 1); W.move(a, 0, true); assert.equal(H.bag.length, 2);
+  const again = W.readSave(JSON.parse(JSON.stringify(W.store(a))));
+  assert.deepEqual(again, H);
+  assert.equal(W.readSave({ v: 9 }), null); assert.equal(W.readSave("x"), null);
+});
+
+test("dying costs a little experience and nothing else", () => {
+  const a = start(); a.H.xp = 30; a.H.bag.push(W.makeRune(1, 2));
+  a.s.players[0].hp = 0; W.step(a, S.NO_INPUT);
+  assert.ok(a.s.events.some((e) => e.type === "died")); W.wakeUp(a);
+  assert.deepEqual([a.map.id, a.H.xp, a.H.bag.length, a.H.level], ["home", 26, 1, 1]);
+  assert.equal(a.s.players[0].hp, a.s.players[0].kit.hp);
+});
+
+// A plain player: walks up, strikes, steps away from blows most of the time, casts when there is room.
+export function autopilot(a, rnd, skill = 0.6) {
+  const s = a.s, p = s.players[0], o = { ...S.NO_INPUT }, foe = s.players[p.target], mem = (a.mem = a.mem || {});
+  if (!p.target || !foe) return o;
+  const dx = foe.x - p.x, dy = foe.y - p.y, d = Math.hypot(dx, dy) || 1; o.ax = dx / d; o.ay = dy / d;
+  for (let i = 1; i < s.players.length; i++) {
+    const q = s.players[i];
+    if (q.off || S.stage(q) !== "start" || Math.hypot(q.x - p.x, q.y - p.y) > 3.6 || q.t < S.moveOf(q).su - 7) continue;
+    if (mem[i] !== q.attackId) { mem[i] = q.attackId; if (rnd() < skill) { o.dodge = true; o.mx = -o.ay; o.my = o.ax; return o; } }
+  }
+  if (p.hp < p.kit.hp * 0.4 && p.flasks && d > 3) { o.drink = true; return o; }
+  if (p.runes.length === 4 && d < 8) { o.cast = true; return o; }
+  if (d > 4.2 && p.state === "free") { o.rune = [1, 1, 1, 2][p.runes.length]; return o; }
+  if (d > 1.7) { o.mx = o.ax; o.my = o.ay; } else if (p.state === "free" && S.stage(foe) !== "start") o[rnd() < 0.5 ? "heavy" : "light"] = true;
+  return o;
+}

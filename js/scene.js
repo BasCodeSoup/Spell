@@ -269,5 +269,5 @@
     return cv;
   }
 
-  Spell.Scene = { paint, solid, grate, torches, INK };
+  Spell.Scene = { paint, solid, grate, torches, INK, tree, bush, rock, tent, barrel, crate, hay, flower, tuft, STONE, LEAF, GRASS, DIRT };
 })();

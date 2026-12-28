@@ -47,6 +47,8 @@
   }
 
   function begin(m, again) {
+    document.body.dataset.mode = m;
+    Input.roam = false;
     if (m !== mode) wins = [0, 0];
     mode = m;
     if (!again) heroes = [mine, theirs].map((k) => (k >= 0 ? k : Math.floor(Math.random() * Spell.HEROES.length)));
@@ -61,6 +63,7 @@
   }
 
   function play(m, again) {
+    if (m === "adventure") return Spell.Adventure.play();
     if (m === "two" && !Input.padCount()) return note(Input.padBlocked() ? "This page isn't allowed to read controllers." : "Two players needs a controller. Connect one and press any button on it.");
     Sound.unlock();
     begin(m, again);
@@ -85,7 +88,30 @@
   }
   const note = (t) => { $("note").textContent = t; };
 
+  // The adventure brings its own rules, bars and screens; this loop only keeps the time.
+  Spell.Host = {
+    start() {
+      mode = document.body.dataset.mode = "adventure";
+      Input.roam = true;
+      s = Spell.Adventure.state(); arrive(); shown = ["", ""];
+      Sound.unlock();
+      document.activeElement && document.activeElement.blur(); window.focus();
+      show("play");
+    },
+    show: (name) => show(name), store, get screen() { return screen; },
+  };
+  function arrive() { prev = s.players.map((p) => ({ x: p.x, y: p.y })); ghostHp = s.players.map((p) => p.hp); acc = 0; View.reset(); }
+  function adventure() {
+    prev = s.players.map((p) => ({ x: p.x, y: p.y }));
+    const P = s.players, foe = P[0].target ? P[P[0].target] : null, ev = Spell.Adventure.tick(Input.read("solo", P[0], View.toScreen, foe));
+    const now = Spell.Adventure.state(), h = now.players[0];
+    if (now !== s) { s = now; arrive(); }
+    View.react(s);
+    for (const e of ev) Sound.play(e.x === undefined ? e : Object.assign({}, e, { x: e.x - h.x }));
+  }
+
   function tick() {
+    if (mode === "adventure") return adventure();
     prev = s.players.map((p) => ({ x: p.x, y: p.y }));
     const P = s.players;
     let ins;
@@ -115,20 +141,24 @@
     const dt = Math.min(0.1, (now - last) / 1000 || 0);
     last = now;
     const press = Input.menuPress();
+    if (mode === "adventure" && Spell.Adventure.menu(press)) return;
     if (press.start && screen === "play") show("pause");
     else if (press.start && screen === "pause") show("play");
     else if (press.a && screen === "over") return play(mode);
-    if (screen !== "pause") {
+    const held = screen === "pause" || screen === "sheet";
+    if (!held) {
       const slow = s.phase === "over" && s.timer < 40 ? 0.35 : 1; // let the last blow land
       acc += dt * slow;
-      while (acc >= 1 / 60) { acc -= 1 / 60; tick(); if (screen === "pause") break; }
+      while (acc >= 1 / 60) { acc -= 1 / 60; tick(); if (screen === "pause" || screen === "sheet") break; }
     }
-    View.draw(s, prev, s.freeze > 0 ? 1 : Math.min(1, acc * 60), screen === "pause" ? 0 : dt);
+    View.draw(s, prev, s.freeze > 0 ? 1 : Math.min(1, acc * 60), held ? 0 : dt);
     bars(dt);
   }
 
   function bars(dt) {
-    s.players.forEach((p, i) => {
+    if (mode === "adventure") Spell.Adventure.bars();
+    const shownOf = mode === "adventure" ? s.players.slice(0, 1) : s.players;
+    shownOf.forEach((p, i) => {
       const k = "AB"[i];
       if (p.state !== "stun") ghostHp[i] = Math.max(p.hp, ghostHp[i] - dt * 45);
       if (p.hp > ghostHp[i]) ghostHp[i] = p.hp;
@@ -139,8 +169,8 @@
       const w = String(wins[i]);
       if ($("win" + k).textContent !== w) $("win" + k).textContent = w;
     });
-    if (mode !== "demo") s.players.forEach(runeBar);
-    const call = s.phase === "ready" && mode !== "demo" ? "Ready" : s.phase === "fight" && s.frame < 100 && mode !== "demo" ? "Fight" : "";
+    if (mode !== "demo") shownOf.forEach(runeBar);
+    const call = mode === "adventure" ? "" : s.phase === "ready" && mode !== "demo" ? "Ready" : s.phase === "fight" && s.frame < 100 && mode !== "demo" ? "Fight" : "";
     if ($("call").textContent !== call) $("call").textContent = call;
   }
 
@@ -149,7 +179,8 @@
     const human = i === 0 || mode === "two";
     const pad = mode === "two" ? (i === 1 || Input.padCount() > 1) : Input.device() === "pad";
     const touch = i === 0 && Input.device() === "touch";
-    const key = [p.runes, p.state === "rune" ? p.rune : 0, pad, touch].join("|");
+    const own = (k, v) => !p.slots || p.slots[k][v]; // in the adventure only the runes you have found
+    const key = [p.runes, p.state === "rune" ? p.rune : 0, pad, touch, p.slots ? JSON.stringify(p.slots) + p.kit.spell : ""].join("|");
     if (key === shown[i]) return;
     shown[i] = key;
     const n = p.runes.length, casting = p.state === "rune" ? p.rune : 0;
@@ -157,7 +188,7 @@
     if (i === 0) runeButtons(n, casting);
     const keys = pad ? ["A", "X", "Y", "B"] : [1, 2, 3, 4];
     $("opt" + "AB"[i]).innerHTML = !human || touch ? "" : n === 4 && !casting ? `<span class="go">Ready. Press ${pad ? "B" : "F"} to cast</span><span>${p.runes[1] === 3 ? "up to " : ""}${Math.round(Spell.spellDamage(s, p.runes, p))} damage</span>`
-      : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : ""}"><kbd>${keys[k]}</kbd> ${o}</span>`).join("");
+      : (pad ? "<span>LB +</span>" : "") + Spell.RUNES[n % 4].options.map((o, k) => `<span class="${casting === k + 1 ? "go" : own(n % 4, k) ? "" : "none"}"><kbd>${keys[k]}</kbd> ${own(n % 4, k) ? o : "?"}</span>`).join("");
   }
 
   // On a phone the four rune buttons always name the next rune, and make way for Cast.
@@ -167,8 +198,9 @@
     if (ready) $("dmg").textContent = (s.players[0].runes[1] === 3 ? "up to " : "") + Math.round(Spell.spellDamage(s, s.players[0].runes, s.players[0])) + " damage";
     else for (const b of $("runes").querySelectorAll(".rune")) {
       const v = +b.dataset.do.split(" ")[1];
-      b.textContent = Spell.RUNES[n % 4].options[v - 1];
-      b.className = `rune${n % 4 === 3 ? " el" + v : ""}${casting === v ? " casting" : ""}${b.classList.contains("down") ? " down" : ""}`;
+      const has = !s.players[0].slots || s.players[0].slots[n % 4][v - 1];
+      b.textContent = has ? Spell.RUNES[n % 4].options[v - 1] : "?";
+      b.className = `rune${has ? "" : " none"}${has && n % 4 === 3 ? " el" + v : ""}${casting === v ? " casting" : ""}${b.classList.contains("down") ? " down" : ""}`;
     }
   }
 
@@ -221,7 +253,7 @@
   $("resume").onclick = () => show(s.phase === "over" ? "over" : "play");
   $("restart").onclick = () => play(mode, true);
   $("again").onclick = () => play(mode);
-  $("quit").onclick = $("quit2").onclick = () => { note(""); show("menu"); };
+  $("quit").onclick = $("quit2").onclick = () => { note(""); if (mode === "adventure") Spell.Adventure.leave(); show("menu"); };
   $("boxes").onchange = (e) => { View.view.hitboxes = e.target.checked; };
   $("reset").onclick = () => { cfg = Object.assign({}, Spell.DEFAULTS); Object.assign(s.cfg, cfg); store.set("tune", {}); sliders(); $("copied").textContent = "Back to the standard numbers."; };
   $("copy").onclick = () => {
@@ -243,6 +275,7 @@
   Input.changed = () => { shown = ["", ""]; View.resize(); };
   levels(); characters(); arenas(); sound(); sliders();
   document.fonts && document.fonts.load('34px "Jersey 20"').then(characters, () => {}); // the question mark is drawn with it
+  Spell.Adventure.init();
   show("menu");
   Spell.debug = { get state() { return s; }, get screen() { return screen; } };
   requestAnimationFrame(frame);

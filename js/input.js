@@ -21,12 +21,15 @@
   addEventListener("keydown", (e) => {
     if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!Input.playing) return;
-    if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit2", "Digit3", "Digit4", "KeyF"].includes(e.code)) e.preventDefault();
+    if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit2", "Digit3", "Digit4", "KeyF", "KeyE", "KeyQ", "Tab", "KeyI"].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     use("keys");
     keys.add(e.code); // physical keys, so WASD sits in the same place on every layout
     if (e.code === "Space") pressed.dodge = true;
     if (e.code === "KeyF") pressed.cast = true;
+    if (e.code === "KeyE") pressed.use = true;
+    if (e.code === "KeyQ") pressed.drink = true;
+    if (e.code === "Tab" || e.code === "KeyI") pressed.sheet = true;
     if (/^Digit[1-4]$/.test(e.code)) pressed.rune = +e.code[5];
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
@@ -106,6 +109,9 @@
     if (foe) {
       const dx = foe.x - me.x, dy = foe.y - me.y, l = Math.hypot(dx, dy);
       if (l > 0.01) { out.ax = q(dx / l); out.ay = q(dy / l); }
+    } else if (Input.roam && (stick.mx || stick.my)) { // nobody near: look where you walk
+      const l = Math.hypot(stick.mx, stick.my);
+      out.ax = q(stick.mx / l); out.ay = q(stick.my / l);
     }
     return out;
   }
@@ -157,6 +163,7 @@
     else {
       out.dodge = hit(0); out.cast = hit(1); out.light = hit(2); out.heavy = hit(3);
     }
+    out.use = hit(5); out.drink = hit(7); out.sheet = hit(8);
     if (now.some(Boolean) || out.mx || out.my || ax || ay) use("pad");
     return out;
   }
@@ -181,6 +188,12 @@
       const n = p.buttons.map((b) => b.pressed);
       if (n[9] && !w[9]) out.start = true;
       if (n[0] && !w[0]) out.a = true;
+      if (n[1] && !w[1]) out.b = true;
+      if (n[8] && !w[8]) out.back = true;
+      // the d-pad or the left stick, one step at a time
+      const x = n[15] || p.axes[0] > 0.6 ? 1 : n[14] || p.axes[0] < -0.6 ? -1 : 0, y = n[13] || p.axes[1] > 0.6 ? 1 : n[12] || p.axes[1] < -0.6 ? -1 : 0;
+      if ((x || y) && !w.dir) out.dir = [x, x ? 0 : y];
+      n.dir = !!(x || y);
       menuWas[p.index] = n;
     }
     return out;
@@ -189,7 +202,7 @@
   document.body.classList.toggle("touch", lastDevice === "touch");
 
   const Input = (Spell.Input = {
-    playing: false, device: () => lastDevice, changed: null, attach, attachTouch, read, menuPress,
+    playing: false, roam: false, device: () => lastDevice, changed: null, attach, attachTouch, read, menuPress,
     padCount: () => padList().length,
     padBlocked: () => { padList(); return padBlocked; },
     clear() { pressed = {}; keys.clear(); letGo(); for (const p of padList()) pads[p.index] = p.buttons.map((b) => b.pressed); },

@@ -2,7 +2,7 @@
 (function () {
   const Spell = window.Spell, Synth = Spell.Synth, LOUD = 0.95;
   let ac = null, out = null, dry = null, echo = null, muted = false;
-  const made = {}, last = {}, heard = {}, held = [{}, {}]; // held: sounds that stop when that fighter is interrupted
+  const made = {}, last = {}, heard = {}, held = [{}, {}], of = (who) => held[who] || (held[who] = {}); // held: sounds that stop when that fighter is interrupted
 
   // Make the sounds one at a time in the background, so nothing hitches when the first blow lands.
   const queue = [];
@@ -60,10 +60,10 @@
     if (o.x && ac.createStereoPanner) { end = ac.createStereoPanner(); end.pan.value = Math.max(-0.5, Math.min(0.5, (o.x / Spell.ARENA_R) * 0.5)); g.connect(end); }
     src.connect(g); end.connect(dry); end.connect(send).connect(echo);
     src.start(now + Math.max(0, o.at || 0));
-    if (o.slot) { hush(o.who, o.slot, 0.05); held[o.who][o.slot] = { src, g }; }
+    if (o.slot) { hush(o.who, o.slot, 0.05); of(o.who)[o.slot] = { src, g }; }
   }
   function hush(who, slot, fade) {
-    const h = held[who][slot];
+    const h = of(who)[slot];
     if (!h) return;
     held[who][slot] = null;
     h.g.gain.setTargetAtTime(0, ac.currentTime, fade / 3);
@@ -109,6 +109,17 @@
     crack: (e) => start("timber", { x: e.x, wet: 0.2 }),
     clank: (e) => start("thock", { x: e.x }),
     over: () => start("over", { wet: 0.4, steady: true }),
+    // the adventure
+    slain: (e) => { broken(e.who); start("wall", { x: e.x, vol: 0.7 }); },
+    level: () => start("fight", { wet: 0.4, steady: true }),
+    loot: () => start("perfect", { wet: 0.2, vol: 0.7 }),
+    chest: () => start("timber", { wet: 0.25 }),
+    drinkStart: () => start("guard", { vol: 0.6 }),
+    drink: () => start("release1", { vol: 0.6 }),
+    rest: () => start("rune0", { wet: 0.4 }),
+    locked: () => start("thock", { vol: 0.5 }),
+    travel: () => start("dash", { wet: 0.3 }),
+    died: () => start("over", { wet: 0.4, steady: true }),
   };
 
   Spell.Sound = {
