@@ -31,6 +31,8 @@ body[data-screen=menu] #menu{display:flex}
 .row{display:flex;gap:6px;flex-wrap:wrap}.row>*{flex:1 1 auto}
 .levels{display:flex;gap:6px}.levels button{flex:1;padding:8px 6px}
 .levels button[aria-pressed=true]{background:var(--wood);color:#fff6dc;box-shadow:0 calc(-1*var(--px)) var(--ink),0 var(--px) var(--ink),var(--px) 0 var(--ink),calc(-1*var(--px)) 0 var(--ink),inset 0 var(--px) #4a2a20}
+.arenas{flex-wrap:wrap}.arenas button{flex:1 0 28%}
+#menu h3{margin:4px 0 0;font-weight:400;font-size:22px}
 #note:empty{display:none}
 #note{color:#9a2436;font-size:19px}
 table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.3}
@@ -139,6 +141,9 @@ body.touch #pause::after{content:"II";font-size:24px}
   <div class="levels" role="group" aria-label="Bot strength">
     <button id="l-easy" data-level="easy">Easy</button><button id="l-normal" data-level="normal">Normal</button><button id="l-hard" data-level="hard">Hard</button>
   </div>
+  <h3 id="arena-h">Arena</h3>
+  <div class="levels arenas" id="arenas" role="group" aria-labelledby="arena-h"></div>
+  <p id="arena-note" role="status"></p>
   <div class="row"><button id="go-two" data-play="two">Two players</button><button id="go-practice" data-play="practice">Practice</button></div>
   <div id="note" role="status"></div>
   <h2>Controls</h2>
@@ -168,6 +173,12 @@ body.touch #pause::after{content:"II";font-size:24px}
       <tr><th>Spell</th><td>Tap four runes, then Cast</td></tr>
     </tbody>
   </table>
+  <h2>Arenas</h2>
+  <ul>
+    <li><b>Edges and holes:</b> you never walk or dash off by yourself, but a knock can throw you over. A fall costs about a third of your health, and you climb back on the far side from your opponent.</li>
+    <li><b>Pillars and walls</b> stop swords and spells. Being thrown against one stuns, just like the outer wall.</li>
+    <li><b>Grates</b> glow for a second before fire bursts out. The fire hurts and throws whoever stands there, and it burns off grass.</li>
+  </ul>
   <h2>Building a spell</h2>
   <ul>
     <li><b>1. Origin:</b> from you, from behind them, from a clone you leave where you stand, or from the middle of the arena.</li>

@@ -27,7 +27,30 @@
     damage: 1, // sword damage to health multiplier
     rune: 52, // frames to cast one rune
     spell: 1, // spell damage multiplier
+    fall: 35, // health lost by falling off
   };
+
+  // Every arena is a circle of the same size.
+  //   drop    no wall around it: whoever is knocked over the edge falls
+  //   solids  pillars and low walls, [x0, x1, y, half thickness]; they stop fighters, swords and spells
+  //   pits    holes, [x, y, radius]
+  //   vents   fire bursts out of these now and then, [x, y, radius, frames ahead of the others]
+  const ARENAS = [
+    { name: "Meadow", note: "A round wall and nothing in the way.", drop: false, solids: [], pits: [], vents: [] },
+    { name: "Cliff", note: "No wall. Get knocked over the edge and you fall.", drop: true, solids: [], pits: [], vents: [] },
+    { name: "Ruins", note: "Pillars and broken walls to hide behind, or be thrown against.", drop: false, solids: [[-3.4, 0.6, -4.6, 0.55], [-0.6, 3.4, 4.6, 0.55], [-6.6, -6.6, 5, 0.9], [6.6, 6.6, -5, 0.9]], pits: [], vents: [] },
+    { name: "Embers", note: "Fire bursts from the grates. They glow before they blow.", drop: false, solids: [], pits: [], vents: [[0, 0, 1.5, 0], [-6, -5, 1.4, 100], [6, 5, 1.4, 100], [6, -5, 1.4, 200], [-6, 5, 1.4, 200]] },
+    { name: "Tower", note: "Everything at once: no wall, a hole in the middle, pillars and fire.", drop: true, solids: [[-4.6, -4.6, -5, 0.8], [4.6, 4.6, 5, 0.8]], pits: [[0, 0, 2]], vents: [[4.6, -5, 1.3, 0], [-4.6, 5, 1.3, 150]] },
+  ];
+  const place = (s) => ARENAS[s.arena];
+  const FALL_FRAMES = 45;
+  const FALL_SAFE = 75; // nothing touches you for this long after climbing back
+  const VENT_EVERY = 300, VENT_WARN = 75, VENT_ON = 55;
+  // How far a vent is: 0 quiet, up to 1 while it glows, 2 while it burns.
+  function ventState(s, v) {
+    const t = (s.frame + v[3]) % VENT_EVERY, on = VENT_EVERY - VENT_ON, warn = on - VENT_WARN;
+    return t >= on ? 2 : t >= warn ? (t - warn + 1) / VENT_WARN : 0;
+  }
 
   // su = start-up, ac = active, rec = after-lag, all in frames.
   // len and wid are the hitbox in units, measured from the front of the body.
@@ -131,7 +154,7 @@
       state: "free", t: 0, move: null, resolved: false, landed: -1, attackId: 0, side: 1,
       dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, sinceDash: 99, noAttack: 0,
       stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0, hold: 0, wait: 0,
-      struck: 0, taken: 0, shrug: 0, // the last spell that hit, how much of it, and the last one parried
+      safe: 0, struck: 0, taken: 0, shrug: 0, // the last spell that hit, how much of it, and the last one parried
       runes: [], rune: 0, bufRune: 0, clone: null, shockCd: 0,
     };
   }
@@ -140,7 +163,7 @@
     opts = opts || {};
     return {
       frame: 0, freeze: 0, phase: "ready", timer: COUNTDOWN, winner: -1,
-      practice: !!opts.practice,
+      practice: !!opts.practice, arena: opts.arena || 0,
       cfg: Object.assign({}, DEFAULTS, opts.cfg),
       players: [player(-5, 1), player(5, -1)],
       spells: [], marks: [], nextId: 1,
@@ -190,6 +213,7 @@
     p.side = -p.side;
     p.buf = null;
     p.wait = 0;
+    p.safe = 0;
     s.events.push({ type: "attack", who: i, move: name, t: 0, hold: p.hold > 0 });
   }
 
@@ -229,6 +253,10 @@
     const wantAttack = p.buf === "light" || p.buf === "heavy";
     const m = p.move && MOVES[p.move];
 
+    if (p.state === "fall") {
+      if (p.t === FALL_FRAMES) climb(s, p, i);
+      return;
+    }
     if (p.state === "attack") {
       const st = stage(p);
       if (st === "lag" && p.t >= escapeFrame(s, p) && p.buf === "dodge" && moving && p.dashCd <= 0) return startDash(s, p, i, inp, true);
@@ -350,29 +378,97 @@
     if (p.kx * p.kx + p.ky * p.ky < 0.04) p.kx = p.ky = 0;
   }
 
+  // The ground under a fighter: walls, pillars, the edge and holes.
   function wall(s, p, i) {
-    const d = Math.sqrt(p.x * p.x + p.y * p.y), max = ARENA_R - BODY_R;
+    if (p.state === "fall") return;
+    const A = place(s);
+    for (const w of A.solids) {
+      const cx = Math.max(w[0], Math.min(w[1], p.x)), min = w[3] + BODY_R;
+      let nx = p.x - cx, ny = p.y - w[2], d = Math.sqrt(nx * nx + ny * ny);
+      if (d >= min) continue;
+      if (d < 0.001) { nx = 0; ny = 1; } else { nx /= d; ny /= d; }
+      p.x = cx + nx * min; p.y = w[2] + ny * min;
+      slam(s, p, i, -nx, -ny, cx + nx * w[3], w[2] + ny * w[3]);
+    }
+    // Nobody walks or dashes off by themselves; it takes a knock.
+    const loose = p.state === "stun";
+    for (const [x, y, r] of A.pits) {
+      const dx = p.x - x, dy = p.y - y, d = Math.sqrt(dx * dx + dy * dy) || 0.001;
+      if (loose && d < r) return drop(s, p, i, x, y);
+      if (!loose && d < r + 0.25) { p.x = x + (dx / d) * (r + 0.25); p.y = y + (dy / d) * (r + 0.25); }
+    }
+    const d = Math.sqrt(p.x * p.x + p.y * p.y), max = ARENA_R - (A.drop ? 0.25 : BODY_R);
     if (d <= max) return;
     const nx = p.x / d, ny = p.y / d;
+    if (A.drop && loose) { if (d > ARENA_R) drop(s, p, i, p.x + nx, p.y + ny); return; }
     p.x = nx * max;
     p.y = ny * max;
+    if (!A.drop) slam(s, p, i, nx, ny, nx * ARENA_R, ny * ARENA_R);
+  }
+
+  // Thrown against stone: nx, ny points into it, x, y is where it was hit.
+  function slam(s, p, i, nx, ny, x, y) {
     const into = p.kx * nx + p.ky * ny;
-    if (into > 0) {
-      const hard = into > WALL_SPEED;
-      const k = into * (hard ? 1.45 : 1);
-      p.kx -= nx * k;
-      p.ky -= ny * k;
-      if (hard) {
-        // Once per combo: a follow-up hit is the reward, a second wall stun is not.
-        const stunned = p.state === "stun" && !p.walled;
-        if (stunned) {
-          p.stun = Math.max(p.stun, p.t + Math.round(WALL_STUN * s.cfg.stun));
-          p.walled = true;
-          s.freeze = Math.max(s.freeze, Math.round(6 * s.cfg.hitstop));
-        }
-        s.events.push({ type: "wall", who: i, stunned, x: nx * ARENA_R, y: ny * ARENA_R, power: into });
-      }
+    if (into <= 0) return;
+    const hard = into > WALL_SPEED;
+    const k = into * (hard ? 1.45 : 1);
+    p.kx -= nx * k;
+    p.ky -= ny * k;
+    if (!hard) return;
+    // Once per combo: a follow-up hit is the reward, a second wall stun is not.
+    const stunned = p.state === "stun" && !p.walled;
+    if (stunned) {
+      p.stun = Math.max(p.stun, p.t + Math.round(WALL_STUN * s.cfg.stun));
+      p.walled = true;
+      s.freeze = Math.max(s.freeze, Math.round(6 * s.cfg.hitstop));
     }
+    s.events.push({ type: "wall", who: i, stunned, x, y, nx, ny, power: into });
+  }
+
+  function drop(s, p, i, x, y) {
+    setState(p, "fall");
+    p.ox = x; p.oy = y; // where the fall leads, for the picture
+    p.buf = null; p.walled = false; p.combo = 0;
+    p.kx *= 0.3; p.ky *= 0.3; p.vx = p.vy = 0;
+    s.events.push({ type: "fall", who: i, x: p.x, y: p.y });
+  }
+
+  // A fall costs health, and you come back on solid ground away from the other.
+  function climb(s, p, i) {
+    p.hp = Math.max(s.practice ? 1 : 0, p.hp - s.cfg.fall);
+    p.sinceHit = 0;
+    if (p.hp <= 0) return;
+    const foe = s.players[1 - i], d = Math.sqrt(foe.x * foe.x + foe.y * foe.y);
+    p.x = d > 0.5 ? (-foe.x / d) * 6 : i ? 6 : -6;
+    p.y = d > 0.5 ? (-foe.y / d) * 6 : 0;
+    p.kx = p.ky = p.vx = p.vy = 0;
+    p.posture = 100;
+    p.safe = FALL_SAFE;
+    setState(p, "free");
+    s.events.push({ type: "climb", who: i, x: p.x, y: p.y });
+  }
+
+  const inSolid = (s, x, y, r) => place(s).solids.some((w) => {
+    const dx = x - Math.max(w[0], Math.min(w[1], x)), dy = y - w[2];
+    return dx * dx + dy * dy < (w[3] + r) * (w[3] + r);
+  });
+  const overPit = (s, x, y) => place(s).pits.some((q) => (x - q[0]) * (x - q[0]) + (y - q[1]) * (y - q[1]) < q[2] * q[2]);
+
+  // Fire from below: it throws and hurts once, burns while it lasts, and works on the floor like any fire.
+  function vents(s) {
+    place(s).vents.forEach((v, k) => {
+      if (ventState(s, v) !== 2) return;
+      const first = (s.frame + v[3]) % VENT_EVERY === VENT_EVERY - VENT_ON;
+      if (first) s.events.push({ type: "vent", x: v[0], y: v[1], r: v[2] });
+      for (const m of s.marks) if (m.el !== FIRE && (m.x - v[0]) * (m.x - v[0]) + (m.y - v[1]) * (m.y - v[1]) < v[2] * v[2]) affect(s, m, FIRE, -1 - k);
+      s.players.forEach((p) => {
+        const dx = p.x - v[0], dy = p.y - v[1], d = Math.sqrt(dx * dx + dy * dy);
+        if (passes(p) || d > v[2] + 0.2) return;
+        if (!first) { p.hp = Math.max(s.practice ? 1 : 0, p.hp - (FIRE_DPS * s.cfg.spell) / FPS); return; }
+        hurt(s, p, 6 * s.cfg.spell, 12, 24);
+        p.kx = d > 0.05 ? (dx / d) * 13 : 13; p.ky = d > 0.05 ? (dy / d) * 13 : 0;
+      });
+    });
   }
 
   // Sine from plain arithmetic, so it is the same number in every browser.
@@ -396,6 +492,7 @@
     if (kind === 3 && p.clone) { x = p.clone.x; y = p.clone.y; }
     const d = Math.sqrt(x * x + y * y), max = ARENA_R - 0.8;
     if (d > max) { x *= max / d; y *= max / d; }
+    for (const w of place(s).solids) if (inSolid(s, x, y, 0.3) && Math.abs(y - w[2]) < w[3] + 0.3) y = w[2] + (y < w[2] ? -1 : 1) * (w[3] + 0.4);
     // From anywhere but the caster, the spell sets off towards the opponent.
     let dx = foe.x - x, dy = foe.y - y;
     const l = Math.sqrt(dx * dx + dy * dy);
@@ -513,7 +610,7 @@
   }
 
   function leaveMark(s, q, x, y, r) {
-    if (x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2)) return;
+    if (x * x + y * y > (ARENA_R - 0.2) * (ARENA_R - 0.2) || inSolid(s, x, y, 0.1) || overPit(s, x, y)) return;
     s.marks.push({ id: s.nextId++, src: q.cast, el: q.el, x, y, r, t: Math.round(ELEMENTS[q.el].last * s.cfg.floor * Math.sqrt(strength(q))) });
     if (s.marks.length > 320) s.marks.shift();
   }
@@ -576,6 +673,7 @@
 
   // Barriers are solid for both players.
   function barriers(s, p, i) {
+    if (p.state === "fall") return;
     for (const m of s.marks) {
       if (m.el !== BARRIER) continue;
       let nx = p.x - m.x, ny = p.y - m.y, d = Math.sqrt(nx * nx + ny * ny);
@@ -596,9 +694,13 @@
     }
   }
 
-  // Is a barrier standing between two fighters?
+  // Is a barrier or a wall standing between two fighters?
   function shielded(s, a, b) {
     const ex = b.x - a.x, ey = b.y - a.y, l = ex * ex + ey * ey || 1;
+    if (place(s).solids.length) {
+      const n = Math.ceil(Math.sqrt(l) / 0.3);
+      for (let k = 1; k < n; k++) if (inSolid(s, a.x + (ex * k) / n, a.y + (ey * k) / n, -0.1)) return true;
+    }
     return s.marks.some((m) => {
       if (m.el !== BARRIER) return false;
       const k = Math.max(0, Math.min(1, ((m.x - a.x) * ex + (m.y - a.y) * ey) / l));
@@ -672,7 +774,7 @@
       if (wall) {
         q.done = true;
         if (q.shape !== 1) breakBarriers(s, (m) => (m.x - wall.x) * (m.x - wall.x) + (m.y - wall.y) * (m.y - wall.y) < 1.7);
-      } else if (ended(q)) q.done = true;
+      } else if (ended(q) || inSolid(s, q.x, q.y, 0.2)) q.done = true;
       else if (q.shape === 4 && q.hit) {
         if (touching && q.pushed < CARRY) carry(s, q, p);
       } else if (touching) {
@@ -731,7 +833,8 @@
     b.vx = b.vy = 0;
   }
 
-  const passes = (p) => p.state === "dash" && p.t < DASH_SAFE;
+  const gone = (p) => p.state === "fall" || p.safe > 0; // nothing reaches them at all
+  const passes = (p) => (p.state === "dash" && p.t < DASH_SAFE) || gone(p);
 
   function push(a, b) {
     if (passes(a) || passes(b)) return;
@@ -815,7 +918,7 @@
     const P = s.players, todo = [];
     for (let i = 0; i < 2; i++) {
       const a = P[i], b = P[1 - i];
-      if (stage(a) !== "active") continue;
+      if (stage(a) !== "active" || gone(b)) continue;
       if (MOVES[a.move].heavy && a.t === MOVES[a.move].su && breakBarriers(s, (m) => touches(a, m))) a.resolved = true;
       if (a.resolved || !(touches(a, b) || ((passes(b) || guards(s, b)) && touches(a, { x: b.ox, y: b.oy })))) continue;
       a.resolved = true;
@@ -878,7 +981,7 @@
       const p = P[i];
       if (undecided(p) && p.t === MOVES[p.move].su - 1) p.wait++;
       else p.t++;
-      p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++;
+      p.dashCd--; p.sinceDash++; p.noAttack--; p.sinceHit++; p.safe--;
       think(s, p, i, ins[i]);
     }
     for (let i = 0; i < 2; i++) travel(s, P[i], i, ins[i]);
@@ -886,7 +989,7 @@
     for (let i = 0; i < 2; i++) { barriers(s, P[i], i); wall(s, P[i], i); }
     if (live) combat(s);
     moveSpells(s);
-    if (live) for (let i = 0; i < 2; i++) floor(s, P[i], i);
+    if (live) { vents(s); for (let i = 0; i < 2; i++) floor(s, P[i], i); }
 
     for (const p of P) {
       if (p.sinceHit > REGEN_DELAY && p.posture < 100) p.posture = Math.min(100, p.posture + s.cfg.regen / FPS);
@@ -901,5 +1004,5 @@
     return s;
   }
 
-  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, SWEPT, BURST_R, spellDamage });
+  Object.assign(Spell, { FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, SWEPT, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

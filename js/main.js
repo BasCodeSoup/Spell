@@ -11,7 +11,7 @@
     ["move", "Walking speed", 3, 9, 0.1], ["dash", "Dash length", 1, 5, 0.1], ["lag", "After-lag", 0.4, 2, 0.05], ["escape", "Dash escape opens at", 0, 1, 0.05],
     ["stun", "Ministun", 0.5, 2, 0.05], ["knock", "Knockback", 0.4, 2, 0.05], ["postureHit", "Posture build-up per hit", 0.4, 2.5, 0.05],
     ["regen", "Posture drain", 2, 40, 1], ["parry", "Parry window", 4, 20, 1], ["hitstop", "Impact freeze", 0, 2, 0.05], ["damage", "Sword health damage", 0, 5, 0.1],
-    ["rune", "Rune time", 10, 90, 1], ["spell", "Spell damage", 0.4, 2, 0.05], ["floor", "Ground effect time", 0.3, 2.5, 0.05],
+    ["rune", "Rune time", 10, 90, 1], ["spell", "Spell damage", 0.4, 2, 0.05], ["floor", "Ground effect time", 0.3, 2.5, 0.05], ["fall", "Health lost by falling off", 0, 100, 5],
   ];
 
   let cfg = Object.assign({}, Spell.DEFAULTS, store.get("tune", {}));
@@ -26,6 +26,7 @@
     store.set("tuneVersion", 2);
   }
   let level = store.get("level", "normal");
+  let arena = Math.max(0, Spell.ARENAS.findIndex((A) => A.name === store.get("arena", "Meadow")));
   let muted = store.get("muted", false);
   let shown = ["", ""];
   let mode = "demo", s, prev, bots = [], wins = [0, 0], screen = "menu", acc = 0, last = 0, ghostHp = [100, 100];
@@ -43,7 +44,7 @@
   function begin(m) {
     if (m !== mode) wins = [0, 0];
     mode = m;
-    s = Spell.create({ cfg, practice: m === "practice" });
+    s = Spell.create({ cfg, arena, practice: m === "practice" });
     prev = s.players.map((p) => ({ x: p.x, y: p.y }));
     const seed = (Math.random() * 1e9) | 0;
     bots = m === "demo" ? [Spell.makeBot("normal", seed), Spell.makeBot("normal", seed + 1)] : m === "bot" ? [null, Spell.makeBot(level, seed)] : [];
@@ -165,6 +166,10 @@
   }
 
   function levels() { for (const b of document.querySelectorAll("[data-level]")) b.setAttribute("aria-pressed", b.dataset.level === level); }
+  function arenas() {
+    $("arenas").innerHTML = Spell.ARENAS.map((A, k) => `<button data-arena="${k}" aria-pressed="${k === arena}">${A.name}</button>`).join("");
+    $("arena-note").textContent = Spell.ARENAS[arena].note;
+  }
   function sound() { Sound.mute(muted); for (const b of document.querySelectorAll(".mute")) b.textContent = muted ? "Sound off" : "Sound on"; }
   function sliders() {
     $("sliders").innerHTML = TUNE.map(([k, name, lo, hi, st]) => `<label for="t-${k}">${name}<output id="o-${k}">${+cfg[k].toFixed(2)}</output><input id="t-${k}" type="range" min="${lo}" max="${hi}" step="${st}" value="${cfg[k]}"></label>`).join("");
@@ -182,6 +187,10 @@
     if (!b) return;
     Sound.unlock();
     if (b.dataset.level) { level = b.dataset.level; store.set("level", level); levels(); }
+    if (b.dataset.arena) { // the fight behind the menu moves there at once
+      arena = +b.dataset.arena; store.set("arena", Spell.ARENAS[arena].name); begin("demo");
+      arenas(); document.querySelector(`[data-arena="${arena}"]`).focus();
+    }
     if (b.dataset.play) play(b.dataset.play);
     if (b.classList.contains("mute")) { muted = !muted; store.set("muted", muted); sound(); b.blur(); }
   });
@@ -208,7 +217,7 @@
   Input.attach($("stage"));
   Input.attachTouch($("touch"));
   Input.changed = () => { shown = ["", ""]; View.resize(); };
-  levels(); sound(); sliders();
+  levels(); arenas(); sound(); sliders();
   show("menu");
   Spell.debug = { get state() { return s; }, get screen() { return screen; } };
   requestAnimationFrame(frame);

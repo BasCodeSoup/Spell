@@ -20,7 +20,41 @@
     const seen = [];
     let wait = 30, plan = "close", planT = 0, strafe = 1, hold = null, judged = -1, react = null, comboed = -1, opening = "", takes = false, saw = 0, away = 0, rest = 0, last = null;
 
+    // Walk around what is in the way, and keep off fire that is about to come.
+    function steer(s, me, out) {
+      const A = Spell.ARENAS[s.arena], l = Math.sqrt(out.mx * out.mx + out.my * out.my);
+      const avoid = [];
+      for (const w of A.solids) avoid.push([Math.max(w[0], Math.min(w[1], me.x)), w[2], w[3] + 0.5, (w[0] + w[1]) / 2]);
+      for (const q of A.pits) avoid.push([q[0], q[1], q[2] + 0.4, q[0]]);
+      for (const v of A.vents) {
+        const heat = Spell.ventState(s, v), dx = me.x - v[0], dy = me.y - v[1], d = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (heat < 0.35 - L.defend * 0.3 || heat === 0) continue;
+        if (d < v[2] + 0.7) { out.mx = d > 0.1 ? dx / d : 1; out.my = d > 0.1 ? dy / d : 0; return; }
+        avoid.push([v[0], v[1], v[2] + 0.5, v[0]]);
+      }
+      if (l < 0.1) return;
+      for (const [x, y, r, mid] of avoid) {
+        const dx = x - me.x, dy = y - me.y, d = Math.sqrt(dx * dx + dy * dy) || 1, nx = dx / d, ny = dy / d, into = out.mx * nx + out.my * ny;
+        if (d > r + 1.1 || into <= 0.05) continue;
+        let side = out.mx * -ny + out.my * nx;
+        if (Math.abs(side) < 0.3) side = Math.abs(me.x - mid) > 0.2 ? (me.x > mid ? 1 : -1) * (-ny) : strafe; // head on: past the nearer end
+        side = side < 0 ? -1 : 1;
+        out.mx = -ny * side * l; out.my = nx * side * l;
+      }
+      // Where you can fall, don't linger at the edge.
+      const e = Math.sqrt(me.x * me.x + me.y * me.y);
+      if (A.drop && e > 8.8) { const o = (out.mx * me.x + out.my * me.y) / e; if (o > -0.4) { out.mx -= (me.x / e) * (o + 0.5); out.my -= (me.y / e) * (o + 0.5); } }
+      const n = Math.sqrt(out.mx * out.mx + out.my * out.my);
+      if (n > 1) { out.mx /= n; out.my /= n; }
+    }
+
     return function (s, i) {
+      const out = decide(s, i), me = s.players[i];
+      if (s.phase === "fight" && !hold && !out.light && !out.heavy && (me.state === "free" || me.state === "rune")) steer(s, me, out);
+      return out;
+    };
+
+    function decide(s, i) {
       const me = s.players[i], foe = s.players[1 - i];
       // It cannot see into steam either: it keeps going for the last place it saw.
       if (s.freeze <= 0 && last && Spell.hidden(s, foe)) seen.push(last);
@@ -83,7 +117,7 @@
           return out;
         }
       }
-      if (me.state === "cast") return out;
+      if (me.state === "cast" || me.state === "fall") return out;
       if (me.state === "rune") {
         // Give the rune up when the other comes into sword range.
         if (dist < 3.2 && o.state !== "stun" && rnd() < L.defend * 0.12) { go(-1, strafe * 0.6); out.dodge = true; }
@@ -94,7 +128,8 @@
 
       // Defend against an attack it has noticed.
       const om = o.state === "attack" && Spell.MOVES[o.move];
-      if (om && o.id !== judged && dist < 3.8) {
+      const blocked = Spell.ARENAS[s.arena].solids.length > 0 && Spell.shielded(s, me, o);
+      if (om && o.id !== judged && dist < 3.8 && !blocked) {
         judged = o.id;
         const how = rnd(), lands = om.su - (o.t + L.delay); // frames until it can hit
         if (om.shape !== "counter" && lands > -2 && rnd() < L.defend) react = { how: how < 0.3 ? "parry" : how < 0.65 ? "counter" : "dash", n: Math.max(0, lands - 4) };
@@ -116,7 +151,7 @@
       const left = om ? om.su + om.ac + Spell.recovery(s, om) - o.t - L.delay : o.state === "stun" ? o.stun - o.t - L.delay : 0;
       const now = o.state + o.id; // one decision per opening, so a weaker bot really misses some
       if (left > 7 && now !== opening) { opening = now; takes = rnd() < L.punish; }
-      if (left > 7 && takes && dist < 3.3) return attack(left > 24 ? "heavy" : "light", pick()), out;
+      if (left > 7 && takes && dist < 3.3 && !blocked) return attack(left > 24 ? "heavy" : "light", pick()), out;
       // Too far to punish yet, but there is time to run in.
       if (left > 14 && dist < 6 && takes) return go(1, 0), out;
 
@@ -158,23 +193,23 @@
         if (rnd() < 0.5) strafe = -strafe;
       }
       const edge = Math.sqrt(me.x * me.x + me.y * me.y);
-      if (plan === "back" && edge > 9.5) plan = "circle";
+      if (plan === "back" && edge > (Spell.ARENAS[s.arena].drop ? 7.5 : 9.5)) plan = "circle";
       const want = plan === "close" ? 1.7 : plan === "circle" ? 3.3 : 7;
       const f = Math.max(-1, Math.min(1, (dist - want) * 1.5));
       go(f, strafe * (plan === "close" ? 0.25 : 0.8));
 
       if (--wait <= 0) {
-        if (dist < 3.1) {
+        if (dist < 3.1 && !blocked) {
           wait = L.wait[0] + rnd() * (L.wait[1] - L.wait[0]);
           if (dist < 2.6 && rnd() < 0.15) return attack("light", "counter"), out;
-          return attack(rnd() < 0.72 ? "light" : "heavy", pick()), out;
+          return attack(rnd() < (Spell.ARENAS[s.arena].drop && Math.sqrt(o.x * o.x + o.y * o.y) > 8 ? 0.45 : 0.72) ? "light" : "heavy", pick()), out;
         }
         if (dist > 4 && dist < 7.5 && rnd() < (pressing ? 0.06 : 0.02)) { // dash in, then strike out of it
           go(1, 0); out.dodge = true; wait = 5;
         }
       }
       return out;
-    };
+    }
   }
   Spell.makeBot = makeBot;
 })(typeof window === "undefined" ? globalThis : window);

@@ -486,3 +486,64 @@ test("on touch backwards is always the light counter, and a hold goes on into th
   }
   assert.deepEqual(hits, ["lightSwing", "heavySwing"]);
 });
+
+// ---- arenas ----
+const inArena = (name, a, b) => {
+  const s = Spell.create({ arena: Spell.ARENAS.findIndex((A) => A.name === name) });
+  s.phase = "fight";
+  [s.players[0].x, s.players[0].y, s.players[1].x, s.players[1].y] = [...a, ...b];
+  return s;
+};
+const idle = Spell.NO_INPUT;
+const knock = (p, kx, ky) => Object.assign(p, { state: "stun", t: 0, stun: 40, kx, ky });
+
+test("nobody walks or dashes off a ledge or into a hole", () => {
+  for (const [name, from, mx] of [["Cliff", [9, 0], 1], ["Tower", [5, 0], -1]]) {
+    const s = inArena(name, from, [-8, 0]);
+    for (let f = 0; f < 200; f++) {
+      Spell.step(s, [{ ...idle, mx, ax: mx, dodge: f % 50 === 20 }, idle]);
+      assert.notEqual(s.players[0].state, "fall");
+    }
+  }
+});
+
+test("a knock over the edge costs health once and brings you back on solid ground", () => {
+  for (const [name, from, kx] of [["Cliff", [11, 0], 14], ["Tower", [3, 0], -14]]) {
+    const s = inArena(name, from, [-8, 0]);
+    knock(s.players[0], kx, 0);
+    let falls = 0, climbs = 0;
+    for (let f = 0; f < 120; f++) { Spell.step(s, [idle, idle]); for (const e of s.events) { falls += e.type === "fall"; climbs += e.type === "climb"; } }
+    assert.deepEqual([falls, climbs], [1, 1], name);
+    assert.equal(s.players[0].hp, 100 - s.cfg.fall);
+    assert.ok(Math.hypot(s.players[0].x, s.players[0].y) < 9);
+  }
+});
+
+test("a fall can end the fight", () => {
+  const s = inArena("Cliff", [11, 0], [-8, 0]);
+  s.players[0].hp = 20;
+  knock(s.players[0], 14, 0);
+  for (let f = 0; f < 120; f++) Spell.step(s, [idle, idle]);
+  assert.equal(s.phase, "over");
+  assert.equal(s.winner, 1);
+});
+
+test("a pillar stops walking, swords and spells, and stuns whoever is thrown against it", () => {
+  const s = inArena("Ruins", [6.6, -7], [6.6, -3]); // the pillar stands at 6.6, -5
+  for (let f = 0; f < 120; f++) Spell.step(s, [{ ...idle, my: 1, ay: 1, ax: 0, light: f % 40 === 0 }, idle]);
+  assert.equal(s.players[1].hp, 100);
+  assert.ok(!Spell.inSolid(s, s.players[0].x, s.players[0].y, 0.45));
+  const t = inArena("Ruins", [6.6, -7], [-6, 0]);
+  knock(t.players[0], 0, 16);
+  let stunned = false;
+  for (let f = 0; f < 60; f++) { Spell.step(t, [idle, idle]); stunned ||= t.events.some((e) => e.type === "wall" && e.stunned); }
+  assert.ok(stunned);
+});
+
+test("a grate warns, then hurts and throws whoever stands on it", () => {
+  const s = inArena("Embers", [0.3, 0], [-9, 0]), v = Spell.ARENAS[s.arena].vents[0];
+  let warned = 0;
+  while (Spell.ventState(s, v) < 2) { assert.equal(s.players[0].hp, 100); warned += Spell.ventState(s, v) > 0; Spell.step(s, [idle, idle]); assert.ok(s.frame < 400); }
+  for (let f = 0; f < 30; f++) Spell.step(s, [idle, idle]);
+  assert.ok(warned >= 60 && s.players[0].hp < 97 && s.players[0].x > 1.5);
+});

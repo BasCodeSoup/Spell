@@ -7,7 +7,7 @@
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // screen is what people see; g draws on low, the small picture; big is the step between them.
-  let cv, screen, W = 0, H = 0, dpr = 1, ground = null, groundKey = "";
+  let cv, screen, W = 0, H = 0, dpr = 1, ground = null, groundKey = "", arena = Spell.ARENAS[0];
   const low = document.createElement("canvas"), big = document.createElement("canvas");
   const g = low.getContext("2d"), bg = big.getContext("2d");
   let left = 0, top = 0; // the arena pixel at the small picture's top left corner
@@ -52,8 +52,8 @@
     cy = above + (h - above - 12) / 2;
     view.playH = h - above - 12;
     gx = Math.ceil(Math.max(cx, W - cx) / U0 + 1.5); gy = Math.ceil(Math.max(cy, H - cy) / U0 + 1.5); // half the painted ground, in units
-    const key = gx + "|" + gy;
-    if (key !== groundKey) { ground = Scene.paint(gx * 2 * PPU, gy * 2 * PPU); groundKey = key; }
+    const key = gx + "|" + gy + "|" + arena.name;
+    if (key !== groundKey) { ground = Scene.paint(gx * 2 * PPU, gy * 2 * PPU, arena); groundKey = key; }
     low.width = Math.ceil((W / U0) * PPU) + 6;
     low.height = Math.ceil((H / U0) * PPU) + 6;
   }
@@ -128,15 +128,18 @@
       if (e.type === "parry") { burst(e.x, e.y, 22, 11, STEEL, 1); wave(e.x, e.y, 1.8, 0.05, "#fff3b0"); say(p.x, p.y, "Parry"); jolt(0.14); }
       if (e.type === "perfect") { say(e.x, e.y, "Perfect dodge"); wave(e.x, e.y, 1.2, 0.05); }
       if (e.type === "wall") {
-        burst(e.x, e.y, 20, 7, CHIPS, 2, -e.x, -e.y);
+        burst(e.x, e.y, 20, 7, CHIPS, 2, -e.nx, -e.ny);
         jolt(e.stunned ? 0.55 : 0.25);
         if (e.stunned) {
-          cracks.push({ x: e.x, y: e.y, a: Math.atan2(-e.y, -e.x), life: 1 });
-          burst(e.x, e.y, 20, 11, CHIPS, 3, -e.x, -e.y);
+          cracks.push({ x: e.x, y: e.y, a: Math.atan2(-e.ny, -e.nx), life: 1 });
+          burst(e.x, e.y, 20, 11, CHIPS, 3, -e.nx, -e.ny);
           wave(e.x, e.y, 3, 0.04);
           say(p.x, p.y, "Stunned"); look[e.who].flash = 1;
         }
       }
+      if (e.type === "fall") { say(e.x, e.y, "Falls"); burst(e.x, e.y, 14, 6, CHIPS, 2); jolt(0.25); }
+      if (e.type === "climb") { wave(e.x, e.y, 1.8, 0.05, "#fff3b0"); burst(e.x, e.y, 14, 5, STEEL, 1); }
+      if (e.type === "vent") { burst(e.x, e.y, 26, 11, EL[2].slice(1), 3); wave(e.x, e.y, e.r + 0.4, 0.05, EL[2][2]); }
       if (e.type === "rune") { wave(p.x, p.y, 1.5, 0.06); say(p.x, p.y, Spell.RUNES[e.slot].options[e.value - 1]); }
       if (e.type === "release") { burst(e.x, e.y, 16, 7, EL[e.el].slice(1), 2); wave(e.x, e.y, 1.6, 0.06, EL[e.el][2]); }
       if (e.type === "spellHit") {
@@ -258,7 +261,34 @@
   }
 
   // ---- a knight ----
+  // Over the edge: smaller and smaller, until there is nothing left to see.
+  function falling(p, i, x, y, t) {
+    const k = clamp(t / Spell.FALL_FRAMES), go = ease(k), size = 1 - 0.85 * k, dir = calm ? 0 : Math.floor(t / 5) % 4;
+    g.save();
+    g.globalAlpha = 1 - clamp((k - 0.6) / 0.4);
+    g.translate(Math.round((x + (p.ox - x) * go) * PPU) - left, Math.round((y + (p.oy - y) * go + k * k * 1.2) * PPU) - top);
+    g.scale(size, size);
+    const body = Art.knight(i, dir, 0);
+    g.drawImage(body, -body.ox, -body.oy);
+    g.restore();
+  }
+
+  // Grates: they glow brighter before the fire comes, with a ring that closes in.
+  function vents(s, standing) {
+    for (const v of arena.vents) {
+      const heat = Spell.ventState(s, v), on = heat === 2;
+      put(Scene.grate(v[2], on ? 3 : heat > 0.6 ? 2 : heat > 0 ? 1 : 0), v[0], v[1]);
+      if (heat > 0 && !on) put(Art.ring(Math.round(v[2] * PPU * (1.5 - 0.5 * heat)), "#ffd257"), v[0], v[1]);
+      if (on) for (let k = 0; k < 12; k++) {
+        const a = k * 2.4, d = Math.sqrt((k + 0.5) / 12) * (v[2] - 0.2), y = v[1] + Math.sin(a) * d;
+        standing.push({ y, show: () => put(Art.flame(calm ? 0 : ((s.frame >> 2) + k) % 4), v[0] + Math.cos(a) * d, y) });
+      }
+    }
+  }
+
   function fighter(s, p, i, x, y, t) {
+    if (p.state === "fall") return falling(p, i, x, y, t);
+    if (p.safe > 0 && !calm && s.frame % 8 < 3) return; // just climbed back: nothing can touch you yet
     const L = look[i], ps = pose(s, p, t), stage = Spell.stage(p), stunned = p.state === "stun";
     if (stunned && s.freeze > 0 && !calm) x += Math.sin(s.freeze * 2.6) * 0.09;
     const lat = ps.lat || 0, fx = p.fx, fy = p.fy;
@@ -330,6 +360,7 @@
 
   // prev holds last step's positions; a is how far we are towards the next step.
   function draw(s, prev, a, dt) {
+    if (arena !== Spell.ARENAS[s.arena]) { arena = Spell.ARENAS[s.arena]; resize(); }
     const f = Math.min(3, dt * 60), stopped = s.freeze > 0;
     let sx = 0, sy = 0;
     if (!calm) {
@@ -366,6 +397,8 @@
       if (!stopped) c.life -= 0.006 * f;
     }
     cracks = cracks.filter((c) => c.life > 0);
+    const standing = [];
+    vents(s, standing);
     marks(s);
     s.players.forEach((p, i) => under(s, i, pos[i].x, pos[i].y, gone[i]));
     for (const q of ghosts) {
@@ -376,7 +409,8 @@
     ghosts = ghosts.filter((q) => q.life > 0);
 
     // Knights and barriers stand up, so whatever is lower on the screen is in front.
-    const standing = s.marks.filter((m) => m.el === 7).map((m) => ({ y: m.y + 0.2, show: () => put(Art.logs(m.id % 3), m.x, m.y + 0.2, m.t < 30 && m.t % 4 < 2 ? 1 : 0) }));
+    for (const m of s.marks) if (m.el === 7) standing.push({ y: m.y + 0.2, show: () => put(Art.logs(m.id % 3), m.x, m.y + 0.2, m.t < 30 && m.t % 4 < 2 ? 1 : 0) });
+    for (const w of arena.solids) standing.push({ y: w[2], show: () => put(Scene.solid(w), (w[0] + w[1]) / 2, w[2]) });
     s.players.forEach((p, i) => { if (!gone[i]) standing.push({ y: pos[i].y, show: () => fighter(s, p, i, pos[i].x, pos[i].y, p.t + (stopped ? 0 : a)) }); });
     standing.sort((p, q) => p.y - q.y).forEach((q) => q.show());
     steam(s);
