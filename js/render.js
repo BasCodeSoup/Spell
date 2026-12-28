@@ -434,7 +434,7 @@
     const realLeft = (cam.x - (cx + sx) / U) * PPU, realTop = (cam.y - (cy + sy) / U) * PPU;
     left = Math.floor(realLeft); top = Math.floor(realTop);
     const vw = Math.min(low.width, Math.ceil((W / U) * PPU) + 2), vh = Math.min(low.height, Math.ceil((H / U) * PPU) + 2);
-    g.fillStyle = "#7fa648"; g.fillRect(0, 0, vw, vh);
+    g.fillStyle = Spell.Pixels.muted("#7fa648"); g.fillRect(0, 0, vw, vh);
     if (world) Spell.WorldArt.ground(g, world.map, left, top, vw, vh);
     else g.drawImage(ground, -gx * PPU - left, -gy * PPU - top);
 

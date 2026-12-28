@@ -109,6 +109,14 @@ test("dash length, posture waits two seconds then returns", () => {
   run(s, 61); assert.ok(Math.abs(s.players[1].posture - 50) < 1);
 });
 
+test("dashing in a row never travels faster than walking, for any character", () => {
+  for (const hero of [-1, 0, 1, 2, 3, 4]) {
+    const go = (dash) => { const s = fight(16); Object.assign(s.players[0].kit, hero < 0 ? {} : S.HEROES[hero].kit); s.world = { w: 400, h: 9, solid: new Uint8Array(3600) }; const p = s.players[0]; p.x = 3; p.y = 4; s.players[1].x = 390; for (let f = 0; f < 600; f++) S.step(s, [inp({ mx: 1, dodge: dash && f % 3 === 0 }), S.NO_INPUT]); return p.x - 3; };
+    const walk = go(false), dash = go(true);
+    assert.ok(dash <= walk + S.DEFAULTS.dash * 1.35 && dash > walk * 0.8, `hero ${hero}: ${dash} against ${walk}`);
+  }
+});
+
 test("same inputs give the same fight; bots finish and stay in the arena", () => {
   const play = (a, b, seed) => {
     const s = S.create(), A = S.makeBot(a, seed), B = S.makeBot(b, seed + 99), n = {};

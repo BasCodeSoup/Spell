@@ -60,7 +60,7 @@
     const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262" }, T = { spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
     const O = { [K.ROCK]: "8a7560", [K.HOUSE]: "9a3a35", [K.FENCE]: "6f4427", [K.PROP]: "5a4a40", [K.WALL]: "77757f", [K.RUIN]: "77757f" };
     for (let i = 0; i < L.kind.length; i++) {
-      const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(h, 16);
+      const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(Spell.Pixels.muted("#" + h).slice(1), 16);
       I.data.set([n >> 16, (n >> 8) & 255, n & 255, 255], i * 4);
     }
     g.putImageData(I, 0, 0);

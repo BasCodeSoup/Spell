@@ -3,10 +3,20 @@
   const Spell = window.Spell;
   const PPU = 16; // art pixels in one unit of the arena
 
-  const parsed = {};
-  function rgb(c) { // "#rrggbb" to numbers, remembered
-    return parsed[c] || (parsed[c] = [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]);
+  // Everything is painted through here, so this one place sets how muted the picture is. Spells, blows
+  // and items keep more of their colour, so they stand out against the land.
+  const MUTED = { land: [0.62, 0.86], magic: [0.88, 1] }; // [colour kept, lightness kept]
+  const VIVID = /^(bo|sg|bl|sl|wn|fire|ri|sp|gl|po)\d|^(ir|ig|pf|star)/;
+  const parsed = { land: {}, magic: {} };
+  let tone = "land";
+  function rgb(c, how) { // "#rrggbb" to numbers, muted and remembered
+    const k = how || tone, box = parsed[k];
+    if (box[c]) return box[c];
+    const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), grey = v[0] * 0.33 + v[1] * 0.52 + v[2] * 0.15, [keep, light] = MUTED[k];
+    // a little warmth goes into the grey, for an earthy look
+    return (box[c] = v.map((x, i) => Math.max(0, Math.min(255, Math.round((grey * [1.03, 1, 0.94][i] * (1 - keep) + x * keep) * light)))));
   }
+  const muted = (c) => "#" + rgb(c, "land").map((x) => x.toString(16).padStart(2, "0")).join("");
   const probe = document.createElement("canvas").getContext("2d");
 
   // w by h pixels; (ox, oy) is the pixel that stands on the spot where the sprite is drawn.
@@ -81,8 +91,10 @@
     let s = shelf.get(key);
     if (!s) {
       if (shelf.size > 5000) shelf = new Map();
-      const p = new Pix(w, h, ox, oy);
+      const p = new Pix(w, h, ox, oy), was = tone;
+      tone = VIVID.test(key) ? "magic" : "land";
       paint(p);
+      tone = was;
       s = p.canvas();
       shelf.set(key, s);
     }
@@ -113,5 +125,5 @@
   }
   const path = (draw) => { const p = new Path2D(); p.beginPath = () => {}; draw(p); return p; };
 
-  Spell.Pixels = { PPU, Pix, sprite, flat, hash, noise, path };
+  Spell.Pixels = { PPU, Pix, sprite, muted, flat, hash, noise, path };
 })();

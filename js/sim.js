@@ -208,6 +208,7 @@
   const DASH_FRAMES = 11;
   const DASH_SAFE = 8; // frames of the dash that cannot be hit
   const DASH_COOLDOWN = 16;
+  const WINDED = 0.5; // walking speed after a dash, until walking would have got you just as far
   const LAG_DASH_LOCK = 10; // no attacks for this long after a dash out of after-lag
   const PARRY_LAG = 18; // after-lag of a parry that caught nothing
   const PARRY_STUN = 32;
@@ -226,7 +227,7 @@
       x, y: 0, vx: 0, vy: 0, kx: 0, ky: 0, fx, fy: 0,
       hp: kit.hp, posture: 100 /* 100 is steady, 0 is broken; the bar on screen shows 100 minus this */, sinceHit: 999,
       state: "free", t: 0, move: null, resolved: false, landed: -1, attackId: 0, side: 1,
-      dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, sinceDash: 99, noAttack: 0,
+      dx: 0, dy: 0, ox: 0, oy: 0, lagDash: false, dashCd: 0, lead: 0 /* how far dashing has put you ahead of walking */, sinceDash: 99, noAttack: 0,
       stun: 0, walled: false, combo: 0, buf: null, bufAge: 0, chain: 0, hold: 0, wait: 0,
       safe: 0, struck: 0, taken: 0, shrug: 0, // the last spell that hit, how much of it, and the last one parried
       runes: [], rune: 0, bufRune: 0, clone: null, shockCd: 0, done: [], // done = who this blow has already met
@@ -430,8 +431,9 @@
 
   function travel(s, p, i, inp) {
     let tx = 0, ty = 0, grip = 0.38;
+    const walk = s.cfg.move * p.kit.move;
     if (p.state === "free" || p.state === "rune" || p.state === "cast" || p.state === "drink") {
-      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW + (p.perks ? (1 - VINE_SLOW) * p.perks.vines : 0) : 1);
+      const v = s.cfg.move * p.kit.move * (p.state === "free" ? 1 : CASTING_SPEED) * (standsIn(s, p, GRASS) ? VINE_SLOW + (p.perks ? (1 - VINE_SLOW) * p.perks.vines : 0) : 1) * (p.state === "free" && p.lead > 0 ? WINDED : 1);
       tx = inp.mx * v;
       ty = inp.my * v;
     } else if (p.state === "attack") {
@@ -453,12 +455,16 @@
         grip = 0.6;
       }
     } else if (p.state === "dash") {
-      tx = (p.dx * s.cfg.dash * p.kit.dash * FPS) / DASH_FRAMES;
-      ty = (p.dy * s.cfg.dash * p.kit.dash * FPS) / DASH_FRAMES;
+      // A dash gets you ahead of walking once. Until you have paid that back, by walking slower for a
+      // moment, another dash is shorter, so dashing in a row never travels faster than walking.
+      if (p.t <= 1) p.owed = p.lead;
+      const v = Math.max(walk * 0.8, ((s.cfg.dash * p.kit.dash - p.owed) * FPS) / DASH_FRAMES);
+      tx = p.dx * v; ty = p.dy * v;
       grip = 1;
     }
     p.vx += (tx - p.vx) * grip;
     p.vy += (ty - p.vy) * grip;
+    if (p.lead > 0 || p.state === "dash") p.lead = Math.max(0, p.lead + (Math.sqrt(p.vx * p.vx + p.vy * p.vy) - walk) / FPS);
     if (s.world) { // in small steps, so nobody is thrown clean through a wall
       const v = Math.abs(p.vx + p.kx) + Math.abs(p.vy + p.ky), n = Math.ceil(v / FPS / 0.3) || 1;
       for (let k = 0; k < n; k++) { p.x += (p.vx + p.kx) / FPS / n; p.y += (p.vy + p.ky) / FPS / n; tiles(s, p, i); }
