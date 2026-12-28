@@ -97,11 +97,12 @@
     const p = a.s.players[0], t = W.atHand(a), dev = Input.device();
     if (logs.length && logs[0].until < performance.now()) { logs.shift(); paintLog(); }
     const hint = p.hp <= 0 ? "" : t ? W.VERB[t.type] : a.full ? `Your ${a.full === "bag" ? "bag" : "rune pouch"} is full` : "";
-    const now = [H.level, H.xp, H.points, p.flasks, W.placeName(a), hint, dev, Math.ceil(p.hp), p.kit.hp].join("|");
+    const now = [H.level, H.xp, H.points, p.flasks, W.placeName(a), hint, dev, Math.ceil(p.hp), p.kit.hp, Math.ceil(p.shield)].join("|");
     if (now === was) return;
     was = now;
     $("nameA").textContent = `Level ${H.level}`;
-    $("health").textContent = `${Math.max(0, Math.ceil(p.hp))} / ${p.kit.hp}`;
+    $("health").textContent = `${Math.max(0, Math.ceil(p.hp))} / ${p.kit.hp}${p.kit.shield ? `  +${Math.ceil(p.shield)}` : ""}`;
+    $("shA").style.transform = `scaleX(${p.kit.shield ? p.shield / p.kit.shield : 0})`;
     $("place").textContent = W.placeName(a);
     $("xp").style.transform = `scaleX(${H.level >= W.TOP_LEVEL ? 1 : H.xp / W.need(H.level)})`;
     $("xptext").textContent = H.level >= W.TOP_LEVEL ? "Highest level" : `${H.xp} / ${W.need(H.level)} xp`;
@@ -122,11 +123,18 @@
   function picture(it) { const c = document.createElement("canvas"); c.width = c.height = 24; const s = Spell.WorldArt.icon(it); c.getContext("2d").drawImage(s, 0, 0); return c; }
   const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`Cast ${Math.round((1 - r.time) * 100)}% faster`); if (it.trait && !/fierce|swift/.test(it.trait)) out.push(W.TRAITS[it.trait].note); return out; };
   const modsOf = (it) => (it.rune ? runeLine(it) : I.statLines(it).concat(I.modLines(it)));
+  const blow = Spell.MOVES.lightSwing;
+  // What the item itself does: attack for a weapon, one kind of defence for armour.
+  function baseOf(it) {
+    const B = W.GEAR[it.base];
+    if (B.attack) { const w = I.attackOf(it), out = [`Attack ${one(w.cut * blow.dmg * 4)} on health`, `Attack ${one(w.crack * blow.pos * Spell.DEFAULTS.postureHit)} on posture`]; if (B.magic) out.push(`+${Math.round(5 + it.level * 0.3)}% spell damage`); return out; }
+    return B.def ? [`${{ armour: "Armour", evasion: "Evasion", shield: "Energy shield" }[B.def]} ${I.defenceOf(it)}`] : [];
+  }
   const itemAt = (at) => (at ? W.look(H, at) : null);
 
   function cell(at, it, empty) {
     const b = document.createElement("button");
-    b.className = "cell" + (it ? ` q${it.q}` : " empty");
+    b.className = "cell" + (it ? ` q${it.q}${!it.rune && !I.usable(H, it) ? " cannot" : ""}` : " empty");
     b.dataset.at = at;
     b.setAttribute("aria-label", it ? W.itemName(it) : empty || "Empty");
     if (it) b.append(picture(it)); else if (empty) b.append(empty);
@@ -139,10 +147,10 @@
     const p = a.s.players[0], k = p.kit, x = p.perks, E = ["", "Water", "Fire", "Grass", "Electric"], light = Spell.MOVES.lightSwing.dmg * 4 * k.blade, heavy = Spell.MOVES.heavySwing.dmg * 4 * k.blade * (1 + x.heavy), add = x.hit.reduce((n, v) => n + v, 0);
     const each = (list, name, f) => [1, 2, 3, 4].filter((e) => list[e]).map((e) => [name.replace("*", E[e].toLowerCase()).replace(/^./, (c) => c.toUpperCase()), f(list[e])]);
     return {
-      Sword: [["Light blow", one(light + add)], ["Heavy blow", one(heavy + add * 2)], ["Time per blow", pc(k.swing)], ["Posture damage", pc(k.force)], ...each(x.hit, "* damage per blow", one), ["Critical hit chance", x.crit && pc(x.crit)], ["Critical hit damage", x.crit && "+" + pc(x.critdmg)], ["Against broken posture", x.open && "+" + pc(x.open + 0.5)], ["Extra when nearly dead", k.rage && "up to " + pc(k.rage)]],
+      Sword: [["Light blow", one(light + add)], ["Heavy blow", one(heavy + add * 2)], ["Time per blow", pc(k.swing)], ["Posture per light blow", one(blow.pos * Spell.DEFAULTS.postureHit * k.force)], ...each(x.hit, "* damage per blow", one), ["Critical hit chance", x.crit && pc(x.crit)], ["Critical hit damage", x.crit && "+" + pc(x.critdmg)], ["Against broken posture", x.open && "+" + pc(x.open + 0.5)], ["Extra when nearly dead", k.rage && "up to " + pc(k.rage)]],
       Spells: [["Spell damage", pc(k.spell)], ["Time per rune", `${((Spell.DEFAULTS.rune * k.rune) / 60).toFixed(2)} s`], ...each(x.sp, "* spells", (v) => "+" + pc(v)), ["Ground effects last", x.last && "+" + pc(x.last)], ["Ground effects wider", x.wide && "+" + pc(x.wide)], ["Burning ground", x.burn && "+" + pc(x.burn)], ...each(x.lay, "Heavy blow leaves *", pc), ...each(x.trail, "Dash leaves *", (v) => `${one(v)} s`)],
-      Defence: [["Health", k.hp], ["Damage taken", pc(k.ward)], ["Less from blows", x.armour && pc(x.armour)], ["Off every hit", x.block && one(x.block)], ["Evasion", x.evade && pc(x.evade)], ...each(x.res, "* resistance", pc), ["Posture lost", pc(k.frail)], ["Posture recovery", x.calm && "+" + pc(x.calm)], ["Shorter stuns", x.steady && pc(x.steady)], ["Damage to attackers", x.thorns && one(x.thorns)]],
-      "Healing and timing": [["Health per second", x.regen && one(x.regen)], ["Health from sword damage", x.leech && pc(x.leech)], ["Health from spell damage", x.mend && pc(x.mend)], ["Health per kill", x.feast && one(x.feast)], ["Health per parry or counter", x.riposte && one(x.riposte)], ["Flask", pc(p.flaskHeal)], ["Time to parry", `${((Spell.DEFAULTS.parry + k.parry) / 60).toFixed(2)} s`], ["Counter damage", pc(k.counter)], ["Walking speed", pc(k.move)], ["Dash length", pc(k.dash)], ["Vines slow you less", x.vines && pc(x.vines)], ["Better items", x.find && "+" + pc(x.find)], ["Experience", x.xp && "+" + pc(x.xp)]],
+      Defence: [["Health", k.hp], ["Energy shield", k.shield], [`Armour, against level ${H.level}`, (x.plate || x.armour) && "-" + pc(Spell.armour(x, H.level))], ["Off every hit", x.block && one(x.block)], [`Evasion, against level ${H.level}`, (x.veil || x.evade) && pc(Spell.evasion(x, H.level))], ...each(x.res, "* resistance", pc), ["Posture lost", pc(k.frail)], ["Posture recovery", x.calm && "+" + pc(x.calm)], ["Shorter stuns", x.steady && pc(x.steady)], ["Damage to attackers", x.thorns && one(x.thorns)]],
+      "Healing and timing": [["Energy shield returns", k.shield && `after ${one(4 * (1 - x.recharge))} s`], ["Health per second", x.regen && one(x.regen)], ["Health from sword damage", x.leech && pc(x.leech)], ["Health from spell damage", x.mend && pc(x.mend)], ["Health per kill", x.feast && one(x.feast)], ["Health per parry or counter", x.riposte && one(x.riposte)], ["Flask", pc(p.flaskHeal)], ["Time to parry", `${((Spell.DEFAULTS.parry + k.parry) / 60).toFixed(2)} s`], ["Counter damage", pc(k.counter)], ["Walking speed", pc(k.move)], ["Dash length", pc(k.dash)], ["Vines slow you less", x.vines && pc(x.vines)], ["Better items", x.find && "+" + pc(x.find)], ["Experience", x.xp && "+" + pc(x.xp)]],
     };
   }
   function paint() {
@@ -185,15 +193,21 @@
       add("p", q.rune ? `${W.QUALITY[q.q]} ${Spell.RUNES[q.rune[0]].name.toLowerCase()} rune` : `${W.QUALITY[q.q]} ${W.GEAR[q.base].name.toLowerCase()}, item level ${q.level}`, "dim", to);
       if (q.rune) add("p", Spell.BOOK[q.rune[0]][q.rune[1]][1], "", to);
       if (!q.rune && W.GEAR[q.base].note) add("p", W.GEAR[q.base].note, "", to);
+      if (!q.rune) {
+        for (const t of baseOf(q)) add("p", t, "base", to);
+        const no = I.lacks(H, q), need = Object.entries(I.needsOf(q)).filter(([k, n]) => k !== "level" || n > 1);
+        if (need.length) { const p = add("p", "Needs ", "dim", to); need.forEach(([k, n], i) => add("span", `${i ? ", " : ""}${k === "level" ? `level ${n}` : `${n} ${I.STAT[k]}`}`, no.includes(k) ? "lack" : "", p)); }
+      }
       for (const t of modsOf(q)) add("p", t, "mod", to);
+      if (!q.rune && q === on && !I.usable(H, q)) add("p", "Does nothing until you meet what it needs.", "lack", to);
     };
+    const home = W.homeOf(H, it), worn = itemAt(home), on = at.startsWith("gear") ? it : worn;
     card(it);
-    const home = W.homeOf(H, it), on = itemAt(home);
     if (/^(bag|store|pouch)/.test(at) && on && (!it.rune || on.rune[1] === it.rune[1])) { const d = add("div", "", "now"); add("p", it.rune ? "In use now" : "Wearing now", "dim", d); card(on, d); }
     if (pick) {
       const row = add("div", "", "row"), act = (name, label, main) => { const b = add("button", label, main ? "main" : "", row); b.dataset.act = name; };
       const [where, i] = at.split(" ");
-      if (where === "bag") { if (atStore) act("put", "Store", true); act("wear", "Put on", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
+      if (where === "bag") { if (atStore) act("put", "Store", true); if (I.usable(H, it)) act("wear", "Put on", !atStore); act("drop", wipe ? "Sure? Gone for good" : "Throw away"); }
       if (it.rune) { row.classList.add("four"); // which of the four slots of its row
         add("p", where === "rune" ? "Swap with slot" : "Put in slot", "dim", row);
         H.runes[it.rune[0]].forEach((o, k) => { if (at !== `rune ${it.rune[0]} ${k}`) act(`slot ${k}`, `${(Input.device() === "pad" ? ["A", "X", "Y", "B"] : [1, 2, 3, 4])[k]}: ${o ? Spell.runeName(...o.rune) : "empty"}`, true); });
@@ -243,7 +257,7 @@
     held = press.at; pick = hover = null; tip();
     const it = itemAt(held), g = picture(it); g.id = "ghost"; document.body.append(g);
     $("sheet").classList.add("dragging");
-    for (const c of $("sheet").querySelectorAll(".cell")) { const to = c.dataset.at, o = itemAt(to); c.removeAttribute("aria-pressed"); c.classList.toggle("lifted", to === held); c.classList.toggle("fits", to !== held && W.fits(it, to) && (o ? W.fits(o, held) : W.spare(H, held, to))); }
+    for (const c of $("sheet").querySelectorAll(".cell")) { const to = c.dataset.at, o = itemAt(to); c.removeAttribute("aria-pressed"); c.classList.toggle("lifted", to === held); c.classList.toggle("fits", to !== held && W.fits(it, to) && (!to.startsWith("gear") || I.usable(H, it)) && (o ? W.fits(o, held) : W.spare(H, held, to))); }
     for (const t of bins) $(t).classList.toggle("can", /^(bag|store|pouch)/.test(held));
     move(e);
   }

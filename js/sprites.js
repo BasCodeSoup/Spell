@@ -207,6 +207,7 @@
     ball(p, 0, hy, r, r, a, (d, e, l) => {
       const side = Math.abs(d), eye = side > 0.22 && side < 0.5 && e > -0.12 && e < 0.2;
       if (head === "hood") return side < 1 && e < 0.42 ? (eye ? INK : e > 0.2 ? SKIN[0] : SKIN[l]) : side < 1.15 && e < 0.55 ? K.trim : C[l];
+      if (head === "circlet" && e > 0.3 && e < 0.44) return side < 0.12 ? "#a9e0ff" : K.trim;
       if (head === "helm") return e > 0.28 || side > 1.35 || (side < 0.09 && e > -0.2) ? (e > 0.28 && e < 0.44 ? K.trim : K.metal[l]) : eye ? INK : SKIN[l];
       return e > 0.42 || side > 1.3 ? HAIR[l] : eye ? INK : SKIN[l];
     });

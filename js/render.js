@@ -138,6 +138,7 @@
     for (const e of s.events) {
       const p = s.players[e.who];
       if (e.type === "slain") { burst(e.x, e.y, 34, 9, (KNIGHTS[Art.LOOKS[Spell.World.MONSTERS[e.monster].look]].skin || (e.monster === "orc" || e.monster === "brute" ? ["#4a7f35", "#9ccb62", "#2f5a2c"] : ["#e6dcc0", "#fffbea", "#8d8068"])).slice(0, 3), 3); wave(e.x, e.y, 1.6, 0.05); words.push({ x: e.x, y: e.y - 0.6, text: `+${e.xp} xp`, life: 1.4, small: true, col: "#ffd257" }); }
+      if (e.type === "shield") { wave(e.x, e.y, e.gone ? 1.7 : 0.95, 0.09, "#a9ccff"); if (e.gone) burst(e.x, e.y, 18, 8, ["#cfe6ff", "#6f9fe8", "#ffffff"], 2); }
       if (e.type === "evade") words.push({ x: e.x, y: e.y, text: "Evaded", life: 1, small: true, col: "#c4e6ff" });
       if (e.type === "crit") words.push({ x: e.x, y: e.y - 0.5, text: "Critical", life: 1, small: true, col: "#ffd257" });
       if (e.type === "wake") say(p.x, p.y, "!");

@@ -946,7 +946,7 @@
   function strike(s, q, p, nx, ny, to) {
     if (p.shrug === q.cast) return true;
     if (p.dodged === q.cast) return false;
-    if (p.struck !== q.cast && evades(s, p, to)) { p.dodged = q.cast; return false; }
+    if (p.struck !== q.cast && evades(s, p, to, s.players[q.who])) { p.dodged = q.cast; return false; }
     if (guards(s, p)) { // a counter blocks a spell too, but there is nobody near to answer
       p.shrug = q.cast; // all of it, also the shards still on their way
       setState(p, "free");
@@ -1082,7 +1082,7 @@
   function floor(s, p, i) {
     p.shockCd--;
     if (p.state === "stun" && p.shockCd < SHOCK_GRACE) p.shockCd = SHOCK_GRACE;
-    if (standsIn(s, p, FIRE)) p.hp = Math.max(s.practice ? 1 : 0, p.hp - (FIRE_DPS * s.cfg.spell * (s.world ? heat(s, p, i) : 1)) / FPS);
+    if (standsIn(s, p, FIRE)) p.hp = Math.max(s.practice ? 1 : 0, p.hp - shield(s, p, (FIRE_DPS * s.cfg.spell * (s.world ? heat(s, p, i) : 1)) / FPS));
     if (p.shockCd <= 0 && p.state !== "stun" && standsIn(s, p, STATIC, LIVE_WATER)) {
       p.shockCd = SHOCK_EVERY;
       setState(p, "stun");
@@ -1093,9 +1093,14 @@
     }
   }
 
+  // What a rating of armour or evasion is worth against an enemy of some level, from 0 to 1.
+  const worthOf = (rating, level) => rating / (rating + 20 + 10 * level);
+  const evasion = (Y, level) => Math.min(0.6, Y.evade + 0.75 * worthOf(Y.veil, level));
+  const armour = (Y, level) => Math.min(0.75, Y.armour + worthOf(Y.plate, level));
+  const levelOf = (a, b) => (a && a.level) || b.level || 1;
   // A little luck from gear: the hit does nothing at all.
-  function evades(s, p, i) {
-    if (!p.perks || !p.perks.evade || s.rnd() >= p.perks.evade) return false;
+  function evades(s, p, i, a) {
+    if (!p.perks || !(p.perks.evade || p.perks.veil) || s.rnd() >= evasion(p.perks, levelOf(a, p))) return false;
     s.events.push({ type: "evade", who: i, x: p.x, y: p.y });
     return true;
   }
@@ -1104,7 +1109,7 @@
     const X = a && a.perks, Y = b.perks;
     if (X && X.crit && s.rnd() < X.crit) { dmg *= 1 + X.critdmg; s.events.push({ type: "crit", x: b.x, y: b.y }); }
     if (Y) {
-      dmg *= 1 - (el ? Y.res[el] : Y.armour);
+      dmg *= el ? (1 - Y.res[el]) * (1 - worthOf(Y.plate, levelOf(a, b)) / 2) : 1 - armour(Y, levelOf(a, b)); // against spells armour is worth half
       if (Y.block) dmg = Math.max(dmg * 0.3, dmg - Y.block);
       if (Y.thorns && !el && a) a.hp = Math.max(0, a.hp - Y.thorns);
     }
@@ -1119,11 +1124,19 @@
     if (s.marks.length > 320) s.marks.shift();
   }
 
+  // The energy shield takes the harm first; returns what gets through.
+  function shield(s, p, dmg) {
+    if (!(p.shield > 0)) return dmg;
+    const held = Math.min(p.shield, dmg);
+    p.shield -= held;
+    if (held > 1 || p.shield <= 0) s.events.push({ type: "shield", x: p.x, y: p.y, gone: p.shield <= 0 });
+    return dmg - held;
+  }
   function hurt(s, b, dmg, pos, stun, el, a) {
     if (b.perks || (a && a.perks)) dmg = geared(s, a, b, dmg, el || 0);
     if (b.perks) stun *= 1 - b.perks.steady;
     b.posture = Math.max(0, b.posture - pos * b.kit.frail);
-    b.hp = Math.max(s.practice ? 1 : 0, b.hp - dmg * b.kit.ward);
+    b.hp = Math.max(s.practice ? 1 : 0, b.hp - shield(s, b, dmg * b.kit.ward));
     b.sinceHit = 0;
     b.stun = Math.max(6, Math.round(stun * s.cfg.stun));
     setState(b, "stun");
@@ -1172,7 +1185,7 @@
 
   function hit(s, a, b, ai, bi) {
     const m = moveOf(a), c = s.cfg, X = a.perks;
-    if (evades(s, b, bi)) return;
+    if (evades(s, b, bi, a)) return;
     a.landed = a.t;
     const pos = m.pos * c.postureHit * a.kit.force * rage(a), low = 1 - Math.max(0, b.posture - pos * b.kit.frail) / 100;
     const scale = COMBO_STUN[Math.min(b.combo, COMBO_STUN.length - 1)];
@@ -1311,5 +1324,5 @@
     return s;
   }
 
-  Object.assign(Spell, { player, foeOf, tile, setState, FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, REACH, ORIGIN, KIN, HEROES, moveOf, runeTime, parryTime, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
+  Object.assign(Spell, { evasion, armour, player, foeOf, tile, setState, FPS, ARENA_R, BODY_R, DASH_FRAMES, DASH_SAFE, DEFAULTS, MOVES, NO_INPUT, create, step, stage, touches, recovery, escapeFrame, RUNES, SHAPES, ELEMENTS, CAST_FRAMES, spellStart, standsIn, spellTouches, hidden, barrierSize, box, guards, BALANCE, REACH, ORIGIN, KIN, HEROES, moveOf, runeTime, parryTime, BURST_R, ARENAS, FALL_FRAMES, ventState, inSolid, shielded, spellDamage });
 })(typeof window === "undefined" ? globalThis : window);

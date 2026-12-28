@@ -74,7 +74,7 @@ test("a creature set at another level changes with it", () => {
 test("older saves start in front of the house, and nobody is left inside a rock", () => {
   for (const v of [1, 2]) {
     const H = W.readSave(JSON.parse(JSON.stringify(Object.assign(W.newHero(), { v, map: "world", x: 40, y: 34, seen: "111", opened: { camp: 1 } }))));
-    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [4, ...W.DOOR, "", 1]);
+    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [5, ...W.DOOR, "", 1]);
   }
   const a = start(); W.enter(a, "world", 190, 96.5); const L = a.map;
   for (const [x, y] of [[10, 300], [180, 100], [222, 150], [1, 1], [399, 319]]) { W.enter(a, "world", x, y); const p = a.s.players[0]; assert.equal(L.solid[Math.floor(p.y) * L.w + Math.floor(p.x)], 0); }
@@ -82,6 +82,7 @@ test("older saves start in front of the house, and nobody is left inside a rock"
 
 test("dragging swaps, refuses what does not fit and never leaves you without a weapon", () => {
   const a = start(), H = a.H, r = seeded(5);
+  H.level = 20; for (const k in H.stats) H.stats[k] = 30;
   H.bag[4] = W.makeGear("ring", 10, 2, r); H.bag[5] = W.makeGear("ring", 10, 2, r); H.bag[6] = W.makeGear("helm", 10, 2, r);
   assert.equal(W.drag(a, "bag 6", "gear feet"), false); assert.ok(W.drag(a, "bag 4", "gear ring2")); assert.ok(W.equip(a, "bag 5"));
   assert.ok(H.gear.ring && H.gear.ring2); assert.equal(W.drag(a, "gear weapon", "bag 9"), false); assert.equal(W.drag(a, "rune 0 0", "pouch 9"), false);
@@ -105,6 +106,35 @@ test("modifiers work in a fight", () => {
   assert.equal(blow({ lay1: 100 }).marks, 3);
 });
 
+test("a beginner gains nothing from an endgame chest, also not in an old save", () => {
+  const a = start(), H = a.H, I = S.Items; H.level = 3; H.stats.str = 6;
+  const plain = JSON.stringify(W.fighterOf(H)), r = seeded(4);
+  for (const b in I.GEAR) { H.bag[0] = W.makeGear(b, 36, 3, r); assert.equal(W.equip(a, "bag 0"), false, b); assert.equal(W.drag(a, "bag 0", W.homeOf(H, H.bag[0])), false, b); }
+  for (const b of ["axe", "mail", "helm", "ring", "amulet"]) H.gear[I.GEAR[b].slot] = W.makeGear(b, 36, 3, r);
+  H.gear.weapon = null; assert.equal(JSON.stringify(W.fighterOf(H)), plain);
+  H.level = 40; H.stats.str = 60; H.stats.vit = 57; H.stats.agi = H.stats.mag = 25;
+  assert.ok(W.fighterOf(H).kit.hp > 200 && W.fighterOf(H).perks.plate > 100);
+});
+
+test("level and kind decide what gear does", () => {
+  const I = S.Items, g = (b, level, q = 1) => ({ base: b, level, q, s: {}, m: {} });
+  assert.ok(I.attackOf(g("sword", 40)).cut > 3.5 * I.attackOf(g("sword", 1)).cut);
+  assert.ok(I.attackOf(g("mace", 10)).crack > I.attackOf(g("axe", 10)).crack && I.attackOf(g("axe", 10)).cut > I.attackOf(g("mace", 10)).cut);
+  for (const b in I.GEAR) if (I.GEAR[b].def) for (let l = 2; l <= 40; l += 6) assert.ok(I.defenceOf(g(b, l + 4)) > I.defenceOf(g(b, l)));
+  // against stronger enemies the same armour is worth less
+  const X = { armour: 0, evade: 0, plate: 100, veil: 100 }; assert.ok(S.armour(X, 5) > S.armour(X, 30) && S.evasion(X, 5) > S.evasion(X, 30));
+});
+
+test("the energy shield takes harm first and returns after a pause", () => {
+  const a = start(), H = a.H, p = a.s.players[0]; H.level = 12; H.stats.mag = 30;
+  H.gear.body = { base: "robe", level: 12, q: 1, s: {}, m: {} }; W.enter(a, "home", 6, 5); const h = a.s.players[0];
+  for (let i = 0; i < 600; i++) W.step(a, S.NO_INPUT);
+  assert.ok(h.kit.shield > 10); assert.equal(h.shield, h.kit.shield);
+  h.shield -= 5; const hp = h.hp; W.step(a, S.NO_INPUT); for (let i = 0; i < 200; i++) W.step(a, S.NO_INPUT);
+  assert.ok(h.shield < h.kit.shield); assert.ok(h.hp <= hp + 1); for (let i = 0; i < 120; i++) W.step(a, S.NO_INPUT);
+  assert.equal(h.shield, h.kit.shield);
+});
+
 test("every kind of gear rolls modifiers with a readable line", () => {
   const I = S.Items, r = seeded(11), met = new Set();
   for (const b in I.GEAR) for (let k = 0; k < 150; k++) { const it = W.makeGear(b, 1 + (k % 40), k % 4, r); for (const id in it.m) { met.add(id); assert.ok(it.m[id] > 0); } assert.ok(!/#|undefined|NaN/.test(I.modLines(it).join() + W.itemName(it))); }
@@ -113,7 +143,7 @@ test("every kind of gear rolls modifiers with a readable line", () => {
 });
 
 test("an adventurer starts below a duel fighter and can end about five times as strong", () => {
-  const H = W.newHero(), k = W.kitOf(H);
+  const H = W.newHero(), k = W.fighterOf(H).kit;
   assert.ok(k.hp < 70 && k.blade < 0.7 && k.spell < 0.8);
   // Focused on strength and vitality, with gear of the same level that helps both.
   const at = (level, q) => { const n = ((level - 1) * W.POINTS + 5 * Math.round((1 + level * 0.35) * (1 + q * 0.2))) / 2; return W.curve(n); };
@@ -150,7 +180,7 @@ test("runes in the bag and chest of an older save move to the pouch", () => {
   const old = { ...H, v: 3, runes: [[W.makeRune(0, 1), ...row.slice(1)], [W.makeRune(1, 1), null, W.makeRune(1, 3), null], [W.makeRune(2, 1), ...row.slice(1)], [null, W.makeRune(3, 2), null, null]] };
   delete old.pouch; old.bag[3] = W.makeRune(3, 4, 2, "swift"); old.store[9] = W.makeRune(0, 2); old.bag[1] = W.makeGear("axe", 5, 1, seeded(3));
   const now = W.readSave(JSON.parse(JSON.stringify(old)));
-  assert.equal(now.v, 4); assert.deepEqual(now.pouch.filter(Boolean).map((r) => r.rune), [[3, 4], [0, 2]]);
+  assert.equal(now.v, 5); assert.deepEqual(now.pouch.filter(Boolean).map((r) => r.rune), [[3, 4], [0, 2]]);
   assert.equal(now.bag.filter(Boolean).length, 1); assert.equal(now.runes[1][2].rune[1], 3);
 });
 
@@ -196,7 +226,7 @@ test("levels, gear, runes and storage keep everything", () => {
   W.gain(a, W.need(1) + W.need(2) + 5);
   assert.deepEqual([H.level, H.xp, H.points], [3, 5, 6]);
   const hp = a.s.players[0].kit.hp; W.spend(a, "vit"); assert.ok(a.s.players[0].kit.hp > hp); assert.equal(H.points, 5);
-  H.bag[0] = W.makeGear("axe", 5, 1, seeded(3)); H.pouch[1] = W.makeRune(3, 2, 2, "fierce");
+  H.stats.str = 5; H.bag[0] = W.makeGear("axe", 5, 1, seeded(3)); H.pouch[1] = W.makeRune(3, 2, 2, "fierce");
   W.equip(a, "bag 0"); assert.equal(H.gear.weapon.base, "axe"); assert.equal(H.bag[0].base, "sword");
   W.equip(a, "pouch 1"); assert.equal(H.runes[3][1].trait, "fierce"); assert.equal(H.pouch.filter(Boolean).length, 1);
   assert.ok(W.stow(a, "bag 0", "store")); assert.equal(H.store[0].base, "sword"); assert.ok(W.drag(a, "store 0", "bag 7")); assert.equal(H.bag[7].base, "sword");
