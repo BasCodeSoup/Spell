@@ -45,7 +45,8 @@
   // ---- the town of Lindenford ----
   // Drawn from its north-west corner. The wall follows the high ground above the river; four crooked
   // streets run from its gates to the market, and lanes tie the quarters together.
-  const TOWN = { x: 166, y: 146, w: 49, h: 41 };
+  const VALE = [-10, 190]; // the valley was drawn at another spot of the map; everything in it is moved by this
+  const TOWN = { x: 166 + VALE[0], y: 146 + VALE[1], w: 49, h: 41 };
   const WALLS = [[7, 0], [39, 0], [48, 9], [48, 30], [39, 40], [20, 40], [9, 36], [0, 27], [0, 8]];
   const inTown = (x, y) => { let c = false; for (let i = 0, j = WALLS.length - 1; i < WALLS.length; j = i++) { const [a, b] = WALLS[i], [u, v] = WALLS[j]; if (b > y !== v > y && x < ((u - a) * (y - b)) / (v - b) + a) c = !c; } return c; };
   function town(L) {
@@ -68,12 +69,12 @@
     L.house(50, 5, 5, 4, "straw", false, "barn"); L.house(50, 24, 5, 4, "slate", false, "barn");
     for (const [t, x, y] of [["crate", 50, 10], ["crate", 51, 10], ["barrel", 50, 12], ["crate", 50, 21], ["logs", 51, 30], ["lamp", 51, 14], ["lamp", 51, 21]]) if (!L.get(x, y)) L.prop(t, x, y);
     L.folk(22, 17, 1, "Baker", ["Bread from our own wheat. The fields south of the wall feed the whole valley.", "If you go out, go with a full flask. The well is free."]);
-    L.folk(31, 9, 2, "Innkeeper", ["Travellers used to come through all four passes. Now I pour for the guards.", "Goldenwood is worth seeing, they say. Nobody says it twice."]);
-    L.folk(9, 28, 3, "Smith", ["Orc steel comes out of the Red Canyon. They have a smelter in the rock, deep behind their gate.", "Their warlord sits at the very back. You go through the yard, the caves and the upper ward first."]);
-    L.folk(21, 4, 4, "North guard", ["The north road enters Hushwood. Stay on the path, and turn back when the webs get thick."]);
-    L.folk(33, 38, 4, "South guard", ["Farms first, then the Sunstair. The desert below it is no place for a beginner."]);
-    L.folk(2, 21, 4, "West guard", ["West takes you up Greywind Pass to the Pale Moor. The road that bends south ends at the orcs.", "Orcs don't live in camps. They live in the mountain."]);
-    L.folk(45, 19, 4, "East guard", ["Orcs burned the farm by the eastern pass. If you clear it, the road is ours again.", "Past Eastwatch it is all water and trolls. Mind the boards."]);
+    L.folk(31, 9, 2, "Innkeeper", ["Two more cities, if you have the legs for it: Karrowgate in the mountains and Port Solace on the bay. Follow the roads.", "Goldenwood is worth seeing, they say. Nobody says it twice."]);
+    L.folk(9, 28, 3, "Smith", ["Every people forges its own way. Wear two or four pieces of the same make and they work together.", "Orc steel comes out of the Red Canyon. They have a smelter in the rock, deep behind their gate.", "Their warlord sits at the very back. You go through the yard, the caves and the upper ward first."]);
+    L.folk(21, 4, 4, "North guard", ["The north road runs through Wolfswood to Wolfwatch. The name is not a joke."]);
+    L.folk(33, 38, 4, "South guard", ["Farms first, then Oakhollow, then a long way of nothing good until Southmere."]);
+    L.folk(2, 21, 4, "West guard", ["The west road ends at Greyhaven, by the sea. Go off it to the south and you are in the Ember Downs. Orcs come there to burn things.", "Orcs don't live in camps. They live in the red rock behind the downs."]);
+    L.folk(45, 19, 4, "East guard", ["Orcs burned the farm across the river. If you clear it, the road is ours again.", "Millbrook is half a day east. Bandits sit along that road, so keep your hand near your sword."]);
   }
 
   // ---- the valley around it ---- (these use tiles of the whole map)
@@ -91,45 +92,37 @@
     L.house(231, 140, 6, 4, "straw"); L.house(239, 139, 8, 5, "red", false, "barn");
     for (const x of [216, 217, 218, 219]) for (const y of [157, 158, 176, 177]) L.set(x, y, 0, WOOD); // landings
     lay(L, "boat", [[222, 159], [223, 178]]); spread(L, "crate", [[216, 156], [216, 178]]); spread(L, "barrel", [[215, 175]]);
-    L.folk(150, 165, 5, "Farmer", ["We plant right up to the rock. There is no other flat land for a day's walk.", "The old mine lies behind my fields. We don't dig there any more. Something digs back."]);
-    L.folk(192, 189, 6, "Miller", ["Four mountains around us and one river through. The river goes to the trolls, poor thing."]);
-    L.folk(236, 162, 5, "Herder", ["I count my cows twice a day since the orcs came down the pass."]);
+    L.folk(150, 165, 5, "Farmer", ["We plant right up to the rock. Beyond the fields it is wolves and worse.", "The old mine lies behind my fields. We don't dig there any more. Something digs back."]);
+    L.folk(192, 189, 6, "Miller", ["One river past three cities, and none of them can agree what it is called."]);
+    L.folk(236, 162, 5, "Herder", ["I count my cows twice a day since the orcs came over the downs."]);
     // the farm the orcs took
     ruin(L, 250, 152, 8, 6, rnd, DIRT); ruin(L, 246, 171, 7, 5, rnd, DIRT); field(L, 256, 170, 10, 8, FURROW, "n");
     spread(L, "fire", [[252, 161]]); spread(L, "totem", [[247, 161], [257, 161]]); spread(L, "cage", [[259, 157]]); spread(L, "crate", [[255, 160], [254, 160]]); lay(L, "bones", [[250, 163], [255, 163]]); lay(L, "banner", [[249, 158]]);
     L.pack("orc", [[251, 163], [254, 154], [249, 173], [258, 163]], 4); L.pack("brute", [[253, 158]], 7); L.pack("orc", [[241, 166]], 3);
     L.thing("chest", 254, 153, { id: "camp", loot: { runes: [[3, 1]], gear: ["axe"], level: 6 } });
-    L.places.push(["The burnt farm", 245, 150, 267, 180]);
+    L.named("The burnt farm", 245, 150, 267, 180);
     // the old graveyard, on its hill in the northern wood
     L.blob(174, 127, 13, 8, 0); L.way([[190, 133], [182, 131], [174, 129]], 1.2, DIRT);
     for (const [x, y, w, h] of [[164, 121, 8, 1], [177, 121, 7, 1], [164, 121, 1, 5], [184, 121, 1, 6], [164, 132, 6, 1], [178, 133, 5, 1]]) L.rect(x, y, w, h, RUIN);
     spread(L, "grave", [[167, 124], [170, 124], [173, 123], [178, 124], [181, 124], [168, 128], [171, 130], [181, 129], [177, 130]]); L.big("crypt", 174, 121, 3, 2);
     L.pack("skeleton", [[168, 126], [172, 126], [179, 126], [180, 131]], 2); L.pack("guard", [[175, 125]], 5);
     L.thing("chest", 176, 123, { id: "graveyard", loot: { runes: [[1, 2]], gear: ["helm"], level: 3 } });
-    L.places.push(["The old graveyard", 162, 119, 187, 135]);
+    L.named("The old graveyard", 162, 119, 187, 135);
     // a glade nobody has a path to
     L.blob(232, 125, 7, 5, 0); L.way([[232, 128], [227, 133], [228, 142]], 0.9, null);
     L.thing("chest", 233, 122, { id: "glade", loot: { runes: [[0, 2]], gear: ["ring"], level: 2 } }); lay(L, "mushrooms", [[230, 124], [235, 126], [229, 126]]); spread(L, "menhir", [[236, 123], [228, 123]]);
-    L.places.push(["Hidden glade", 225, 119, 239, 131]);
+    L.named("Hidden glade", 225, 119, 239, 131);
     // the old mine in the western cliff
     L.blob(150, 200, 9, 5, 0, DIRT); L.rect(143, 189, 14, 7, ROCK); L.rect(148, 196, 4, 2, 0, DIRT); L.way([[150, 199], [160, 199], [166, 189]], 1.2, DIRT);
-    L.portals.push({ x: 150 + 0, y: 196.4, to: "cave", tx: 8.5, ty: 37.2 }); L.mouth = { x: 150, y: 197 };
+    L.portals.push({ x: 150 + L.ox, y: 196.4 + L.oy, to: "cave", tx: 8.5, ty: 37.2 }); L.mouth = { x: 150 + L.ox, y: 197 + L.oy };
     spread(L, "cart", [[154, 198]]); spread(L, "logs", [[145, 199], [146, 202]]); spread(L, "lamp", [[153, 197]]); spread(L, "crate", [[146, 198]]);
-    L.pack("skeleton", [[146, 201], [155, 202]], 3); L.places.push(["The old mine", 141, 190, 160, 206]);
+    L.pack("skeleton", [[146, 201], [155, 202]], 3); L.named("The old mine", 141, 190, 160, 206);
     // a shrine, a lone stone, and the dead on the road
     L.big("statue", 152, 138, 1, 1); around(6, 4, 3, (x, y) => L.set(152 + x, 138 + y, RUIN)); L.set(152, 141, 0); L.thing("chest", 150, 137, { id: "shrine", loot: { runes: [[1, 11]], gear: [null], level: 3 } });
     L.pack("skeleton", [[156, 140]], 2); L.pack("skeleton", [[199, 124], [215, 134], [212, 222], [240, 134], [186, 141]], 1); L.pack("skeleton", [[224, 205], [225, 206]], 3);
     spread(L, "menhir", [[210, 128], [180, 138], [247, 190]]); spread(L, "reeds", [[226, 193], [229, 209], [252, 198], [243, 208], [224, 199]]); spread(L, "logs", [[201, 118], [196, 130]]); spread(L, "bench", [[194, 187]]);
-    for (const [x, y, t] of [[193, 143, "North: Hushwood. Level 13 and up. Do not leave the path."], [163, 163, "West: Greywind Pass and the Pale Moor, level 6 and up. South-west: the Red Canyon, level 9 and up."], [225, 163, "East: Eastwatch and Trollmire. Level 19 and up."], [193, 188, "South: farms, then the Sunstair and the Sunken Sands. Level 28 and up."]]) L.thing("sign", x, y, { text: [t] });
+    for (const [x, y, t] of [[193, 143, "North: Wolfswood, and Wolfwatch at the end of the road."], [163, 163, "West: Greyhaven and the sea."], [225, 163, "East: Millbrook, then Karrowgate in the mountains."], [193, 188, "South-east: Oakhollow, Southmere and Port Solace. A long way."]]) L.thing("sign", x, y, { text: [t] });
   }
-  // Roads of the valley, before anything is built: [points, width].
-  const ROADS = [
-    [[196.5, 188], [191, 200], [193, 214], [205, 224], [210, 236], [214, 246]], [[189.5, 143], [190.5, 130], [194, 116], [189, 102], [188, 88]],
-    [[163, 165.5], [150, 166], [139, 158], [128, 150], [112, 144]], [[158, 166.5], [152.8, 170], [152.5, 184], [146, 186], [138, 200], [126, 208], [120, 214]],
-    [[219, 163.5], [232, 165], [250, 165], [268, 166], [288, 164]],
-  ];
-  const RIVER = [[224, 6], [226, 24], [220, 48], [222, 70], [214, 96], [219, 118], [224, 140], [222, 160], [223, 182], [234, 196], [250, 203], [270, 202], [290, 196], [304, 178]];
-
   // ---- the domains ----
   // who: from which depth on which creatures live there; fill: what lies between the places.
   const DOMAINS = {
@@ -150,7 +143,7 @@
       ], links: [[0, 1, [172, 90]], [0, 2, [204, 84]], [1, 3, [146, 72]], [2, 4, [236, 62]], [3, 5, [166, 46]], [2, 5, [204, 62]], [5, 6, [200, 44]], [4, 6, [232, 28]], [6, 7, [184, 20]]] },
     swamp: { fill: WATER, path: DIRT, wild: "troll", who: [[0, ["troll"]], [0.2, ["troll", "hag"]], [0.5, ["troll", "troll", "hag"]], [0.8, ["troll", "hag", "troll", "troll"]]],
       rooms: [
-        { n: "Eastwatch landing", at: [288, 164], r: [12, 9], d: 0, do: "landing" }, { n: "The reed flats", at: [314, 146], r: [13, 8], d: 0.2, do: "reeds" }, { n: "The sunken village", at: [318, 188], r: [15, 10], d: 0.35, do: "village" }, { n: "The hag's pools", at: [344, 134], r: [12, 8], d: 0.55, do: "pools" }, { n: "Bone island", at: [350, 172], r: [12, 9], d: 0.6, do: "bones" }, { n: "The dam", at: [374, 150], r: [9, 9], d: 0.8, do: "dam" }, { n: "The Troll king's hall", at: [374, 192], r: [14, 12], d: 1, do: "trollhall" },
+        { n: "The old landing", at: [288, 164], r: [12, 9], d: 0, do: "landing" }, { n: "The reed flats", at: [314, 146], r: [13, 8], d: 0.2, do: "reeds" }, { n: "The sunken village", at: [318, 188], r: [15, 10], d: 0.35, do: "village" }, { n: "The hag's pools", at: [344, 134], r: [12, 8], d: 0.55, do: "pools" }, { n: "Bone island", at: [350, 172], r: [12, 9], d: 0.6, do: "bones" }, { n: "The dam", at: [374, 150], r: [9, 9], d: 0.8, do: "dam" }, { n: "The Troll king's hall", at: [374, 192], r: [14, 12], d: 1, do: "trollhall" },
       ], links: [[0, 1], [0, 2, [300, 180]], [1, 3], [2, 4, [336, 184]], [3, 5], [4, 5], [5, 6, [380, 170]]] },
     elf: { fill: TREE, path: COBBLE, wild: "elf", who: [[0, ["elf"]], [0.2, ["elf", "archer"]], [0.45, ["elf", "archer", "elf"]], [0.7, ["elf", "archer", "elf", "archer"]]],
       rooms: [
@@ -165,9 +158,6 @@
         { n: "The cinder gap", at: [68, 70], r: [13, 8], d: 0, do: "cinder" }, { n: "The burnt wood", at: [102, 64], r: [14, 10], d: 0.2, do: "burntwood" }, { n: "The ember flats", at: [112, 32], r: [13, 12], d: 0.4, do: "embers" }, { n: "The demon pits", at: [80, 22], r: [14, 9], d: 0.6, do: "pits" }, { n: "The obsidian stair", at: [54, 42], r: [10, 8], d: 0.8, do: "obsidian" }, { n: "The Dragon's lair", at: [27, 30], r: [16, 14], d: 1, do: "lair" },
       ], links: [[0, 1], [1, 2, [114, 48]], [2, 3, [98, 22]], [3, 4, [62, 28]], [4, 5]] },
   };
-  // Passes between the domains: [zone, place, zone, place, bends].
-  const PASSES = [["moor", 4, "ash", 0, [64, 92]], ["swamp", 3, "elf", 2, [334, 118], [318, 106]], ["spider", 4, "elf", 0, [266, 52]], ["fields", 2, "desert", 2, [150, 268], [176, 280]]];
-
   // ---- what stands in each place ---- (L is moved to its middle; q is the place)
   const DO = {
     heath(L, q, rnd) { strew(L, q, rnd, ["menhir", "tree", "tree", "rock"], 12); lay(L, "bones", [[6, 5]]); },
@@ -253,5 +243,5 @@
     lair(L, q, rnd) { L.ring(0, 0, 17, 14, 12, 10, WATER); L.way([[20, 6], [13, 4], [6, 2]], 1.8, ASH, ASH); L.big("ribs", -5, -5, 5, 2); L.big("ribs", 6, -5, 5, 2); L.big("hoard", 0, -7, 5, 2); strew(L, q, rnd, ["spike", "skulls"], 6); lay(L, "bones", [[-3, 3], [4, 4], [2, -2], [-7, 1]]); },
   };
 
-  Object.assign(W, { PLACES: { TOWN, town, valley, ROADS, RIVER, DOMAINS, PASSES, DO } });
+  Object.assign(W, { PLACES: { VALE, TOWN, town, valley, DOMAINS, DO, around, spread, lay, strew, field, ruin, gate } });
 })(typeof window === "undefined" ? globalThis : window);

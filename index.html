@@ -146,7 +146,7 @@ canvas{image-rendering:pixelated}
 #talk:empty,#hint:empty{display:none}
 body[data-screen=sheet] #sheet,body[data-screen=map] #atlas{display:grid}
 #atlas>div{width:min(900px,100%);padding:14px 18px}#atlas p{margin:0}#atlas header{display:flex;justify-content:space-between;align-items:center}#atlas h2{font-size:44px}
-#chart{width:100%;max-height:calc(100vh - 230px);object-fit:contain;image-rendering:auto}#ways:empty{display:none}#ways>*{flex:0 1 auto}
+#chart{display:block;width:100%;max-height:calc(100vh - 230px);object-fit:contain;image-rendering:auto}#chartbox.near{overflow:auto;height:calc(100vh - 230px)}#chartbox.near #chart{width:auto;max-height:none}#tip .kin{color:#a99f92}#tip .kin.on{color:#e8c86a}#ways:empty{display:none}#ways>*{flex:0 1 auto}
 #banner{position:fixed;inset:24% 0 auto;display:grid;justify-items:center;opacity:0;pointer-events:none;color:#fff6dc;-webkit-text-stroke:.12em var(--ink);paint-order:stroke fill}
 #banner b{font:400 min(64px,13vw)/1 "Jacquard 24",serif}#banner span{font:400 24px "Jersey 20",monospace}#banner .risky{color:#ff9a7a}
 #banner.on{animation:arrive 4s}@keyframes arrive{0%,100%{opacity:0}12%,70%{opacity:1}}
@@ -339,10 +339,10 @@ body.touch #talk{bottom:auto;top:130px}body.touch #log{top:120px;font-size:17px}
   <p id="howto"></p>
 </div><div id="tip" aria-live="polite"></div></div>
 <div class="sheet" id="atlas" role="dialog" aria-labelledby="atlas-title"><div>
-  <header><h2 id="atlas-title">Map</h2><button id="closeatlas">Close</button></header>
+  <header><h2 id="atlas-title">Map</h2><span class="row"><button id="zoom">Zoom in</button><button id="closeatlas">Close</button></span></header>
   <p id="atlas-note"></p>
   <div class="row" id="ways"></div>
-  <canvas id="chart" role="img" aria-label="Map of the province"></canvas>
+  <div id="chartbox" tabindex="0"><canvas id="chart" role="img" aria-label="Map of the province"></canvas></div>
 </div></div>
 <div class="sheet" id="paused"><div>
   <h2>Paused</h2>
@@ -364,7 +364,9 @@ body.touch #talk{bottom:auto;top:130px}body.touch #log{top:120px;font-size:17px}
 <script src="js/items.js"></script>
 <script src="js/world.js"></script>
 <script src="js/places.js"></script>
+<script src="js/country.js"></script>
 <script src="js/province.js"></script>
+<script src="js/dungeons.js"></script>
 <script src="js/bot.js"></script>
 <script src="js/input.js"></script>
 <script src="js/synth.js"></script>

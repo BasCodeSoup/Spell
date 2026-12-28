@@ -50,15 +50,15 @@
   function say(who, lines) { $("talk").innerHTML = ""; const b = document.createElement("b"); b.textContent = who; $("talk").append(b); for (const t of lines) { const p = document.createElement("p"); p.textContent = t; $("talk").append(p); } talkTime = 60 * 9; }
   function hush() { $("talk").innerHTML = ""; talkTime = 0; }
 
-  const levels = (Z) => (Z.level ? `Level ${Z.level[0]} to ${Z.level[1]}` : "Level 1 to 9");
-  function banner(Z) { const b = $("banner"); b.innerHTML = ""; const t = document.createElement("b"), l = document.createElement("span"); t.textContent = Z.name; l.textContent = levels(Z); if (Z.level && Z.level[0] > H.level + 2) l.className = "risky"; b.append(t, l); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
+  const levels = (Z) => (Z.level ? (Z.level[0] === Z.level[1] ? `Around level ${Z.level[0]}` : `Level ${Z.level[0]} to ${Z.level[1]}`) : Z.id ? "Level 1 to 9" : "");
+  function banner(Z) { const b = $("banner"); b.innerHTML = ""; const t = document.createElement("b"), l = document.createElement("span"); t.textContent = Z.name; l.textContent = [Z.people, levels(Z)].filter(Boolean).join(", "); if (Z.level && Z.level[0] > H.level + 2) l.className = "risky"; b.append(t, l); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
 
   // ---- the map ----
   let land = null; // the province from above, one pixel for each tile
   function drawLand(L) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), K = W.KIND, I = g.createImageData((c.width = L.w), (c.height = L.h));
-    const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262", 4: "54433f", 11: "7c5638", 12: "d8b95c", 13: "c9c2b0", 14: "aa7357", 15: "7c9f4c" }, T = { spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
-    const HILL = { heart: ["7a7166", "8f8678", "a39a8b"], fields: ["754337", "8a5042", "a0654f"], desert: ["a5834f", "b7955c", "c9aa72"], ash: ["382d38", "443843", "524450"] }, COLD = ["6a6e70", "85898a", "c3c8c6"];
+    const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262", 4: "54433f", 11: "7c5638", 12: "d8b95c", 13: "c9c2b0", 14: "aa7357", 15: "7c9f4c" }, T = { wolfswood: "35503c", pines: "33503a", crow: "2c4633", thornwild: "3c4c2e", fells: "4a6248", dwarf: "4a6248", ironmoor: "5f625a", cinder: "6a4a3a", downs: "5f7038", amber: "6d7a3a", spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
+    const HILL = { heart: ["7a7166", "8f8678", "a39a8b"], fields: ["754337", "8a5042", "a0654f"], desert: ["a5834f", "b7955c", "c9aa72"], ash: ["382d38", "443843", "524450"], downs: ["754337", "8a5042", "a0654f"], cinder: ["754337", "8a5042", "a0654f"], amber: ["8c6d4a", "a5834f", "b7955c"] }, COLD = ["6a6e70", "85898a", "c3c8c6"];
     const O = { [K.RAIL]: "6f4a2c", [K.HOUSE]: "9a3a35", [K.FENCE]: "6f4427", [K.PROP]: "5a4a40", [K.WALL]: "77757f", [K.RUIN]: "77757f" };
     for (let i = 0; i < L.kind.length; i++) {
       const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k === K.ROCK || k === K.PEAK || k === K.CROWN ? (HILL[z] || COLD)[k === K.ROCK ? 0 : k === K.PEAK ? 1 : 2] : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(Spell.Pixels.muted("#" + h).slice(1), 16);
@@ -67,27 +67,36 @@
     g.putImageData(I, 0, 0);
     return c;
   }
+  let close_up = false; // the map: all of it, or the land around you at full size
   function map(at) { // at: you stand at a waystone, so you can travel
-    const L = W.mapOf("world"), c = $("chart"), k = 2, g = c.getContext("2d"), p = a.s.players[0], C = W.CELL, wide = Math.ceil(L.w / C);
+    const L = W.mapOf("world"), c = $("chart"), k = 2, g = c.getContext("2d"), p = a.s.players[0], C = W.CELL, wide = Math.ceil(L.w / C), f = close_up ? 1 : 1.9; // f: names are bigger when all of it has to fit
     land = land || drawLand(L);
     c.width = L.w * k; c.height = L.h * k; g.imageSmoothingEnabled = false; g.drawImage(land, 0, 0, c.width, c.height);
     const seen = (x, y) => H.seen[Math.floor(y / C) * wide + Math.floor(x / C)] === "1";
     g.fillStyle = "#c9ae78";
     for (let y = 0; y < L.h; y += C) for (let x = 0; x < L.w; x += C) if (!seen(x, y)) g.fillRect(x * k, y * k, C * k, C * k);
     const taken = []; // names move down until they are free of each other
-    const text = (t, x, y, col, size) => { g.font = `400 ${size}px "Jersey 20", monospace`; g.textAlign = "center"; g.lineWidth = 5; g.lineJoin = "round"; g.strokeStyle = "#2b2233"; g.fillStyle = col; const w = g.measureText(t).width / 2 + 6; x = Math.max(w, Math.min(c.width - w, x)); while (taken.some(([u, v, m]) => Math.abs(u - x) < m + w && Math.abs(v - y) < 19)) y += 4; taken.push([x, y, w]); g.strokeText(t, x, y); g.fillText(t, x, y); };
-    const mark = (x, y, r, col) => { g.fillStyle = "#2b2233"; g.fillRect(x * k - r - 2, y * k - r - 2, r * 2 + 4, r * 2 + 4); g.fillStyle = col; g.fillRect(x * k - r, y * k - r, r * 2, r * 2); };
-    const found = L.zones.filter((Z, i) => { let n = 0; for (let y = 4; y < L.h && n < 4; y += C) for (let x = 4; x < L.w; x += C) if (L.zone[y * L.w + x] === i && seen(x, y)) n++; return n > 3; });
-    for (const Z of found) { text(Z.name, Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k, "#fff6dc", 28); text(levels(Z), Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k + 22, "#ffd98a", 21); }
-    for (const [n, x0, y0, x1, y1, boss] of L.places) { const x = (x0 + x1) / 2, y = (y0 + y1) / 2; if (!seen(x, y)) continue; if (boss || n === "Lindenford") text(n, x * k, (y - 9) * k, boss ? "#ffb38a" : "#fff6dc", 20); mark(x, y, boss ? 5 : 3, n === "Lindenford" ? "#fff6dc" : "#dc4540"); }
-    const stones = L.things.filter((t) => t.type === "waystone" && H.ways[t.id]);
-    for (const t of stones) mark(t.x, t.y, 5, "#9adcff");
+    const text = (t, x, y, col, size) => { size *= f; g.font = `400 ${size}px "Jersey 20", monospace`; g.textAlign = "center"; g.lineWidth = 5 * f; g.lineJoin = "round"; g.strokeStyle = "#2b2233"; g.fillStyle = col; const w = g.measureText(t).width / 2 + 6; x = Math.max(w, Math.min(c.width - w, x)); while (taken.some(([u, v, m, h]) => Math.abs(u - x) < m + w && Math.abs(v - y) < (h + size) * 0.42)) y += 4; taken.push([x, y, w, size]); g.strokeText(t, x, y); g.fillText(t, x, y); };
+    const mark = (x, y, r, col) => { r = Math.round(r * (f > 1 ? 1.5 : 1)); g.fillStyle = "#2b2233"; g.fillRect(x * k - r - 2, y * k - r - 2, r * 2 + 4, r * 2 + 4); g.fillStyle = col; g.fillRect(x * k - r, y * k - r, r * 2, r * 2); };
+    const inn = L.places.map(([n, x0, y0, x1, y1, boss, kind]) => ({ n, x: (x0 + x1) / 2, y: (y0 + y1) / 2, boss, kind })).filter((q) => seen(q.x, q.y));
     const door = a.map.id === "world" ? p : L.portals.find((q) => q.to === a.map.id) || p;
-    mark(door.x, door.y, 6, "#ffd257"); text("You", door.x * k, door.y * k + 26, "#ffd257", 21);
-    $("atlas-note").textContent = at ? "Where do you want to go?" : "Blue marks are waystones you have touched. Touch any of them to travel to another.";
+    text("You", door.x * k, door.y * k + 26 * f, "#ffd257", 21);
+    for (const q of inn) if (q.kind === "city") text(q.n, q.x * k, q.y * k - 24 * f, "#fff6dc", 25);
+    const count = {}; for (let y = 4; y < L.h; y += C) for (let x = 4; x < L.w; x += C) if (seen(x, y)) { const i = L.zone[y * L.w + x]; count[i] = (count[i] || 0) + 1; }
+    L.zones.forEach((Z, i) => { if (count[i] > 5) { text(Z.name, Z.at[0] * k, Z.at[1] * k, Z.boss ? "#ffcf9a" : "#e4ecc4", 21); if (!f || close_up || Z.boss) text(levels(Z), Z.at[0] * k, Z.at[1] * k + 16 * f, "#ffd98a", 16); } });
+    for (const q of inn) if (q.kind === "town") text(q.n, q.x * k, q.y * k - 12 * f, "#fff6dc", 17);
+    for (const q of inn) { mark(q.x, q.y, q.boss ? 5 : q.kind === "city" ? 6 : q.kind === "town" ? 4 : 2, q.boss ? "#dc4540" : q.kind === "city" || q.kind === "town" ? "#fff6dc" : /hamlet|farm|mill|vineyard|pasture|orchard|fishers|cutters|hunter|shrine|hermit/.test(q.kind) ? "#e8d08a" : q.kind && !/pond|glade|grove/.test(q.kind) ? "#c0503c" : "#a8b87a"); if (close_up && q.kind !== "city" && q.kind !== "town") text(q.n, q.x * k, q.y * k - 8, q.boss ? "#ffb38a" : "#efe3c4", 13); }
+    for (const q of L.portals) if (q.to.startsWith("d-") && seen(q.x, q.y)) { mark(q.x, q.y, 4, "#b08ad8"); if (close_up) text(W.DELVES[q.to.slice(2)].name, q.x * k, q.y * k + 20, "#d9bff0", 15); }
+    const stones = L.things.filter((t) => t.type === "waystone" && H.ways[t.id]);
+    for (const t of stones) mark(t.x, t.y, 4, "#9adcff");
+    mark(door.x, door.y, 6, "#ffd257");
+    $("atlas-note").textContent = at ? "Where do you want to go?" : "Blue marks are waystones you have touched: touch any of them to travel. Purple marks are stairs down.";
     const box = $("ways"); box.innerHTML = "";
-    if (at) for (const t of stones) { const Z = L.zones.find((q) => q.id === t.id), b = document.createElement("button"), here = Math.hypot(t.x - p.x, t.y - p.y) < 3; b.textContent = Z ? Z.name : "Lindenford"; b.dataset.way = t.id; b.disabled = here; box.append(b); }
+    if (at) for (const t of stones) { const b = document.createElement("button"), here = Math.hypot(t.x - p.x, t.y - p.y) < 3; b.textContent = t.name || "Lindenford"; b.dataset.way = t.id; b.disabled = here; box.append(b); }
+    const view = $("chartbox"); view.className = close_up ? "near" : ""; $("zoom").textContent = close_up ? "Whole map" : "Zoom in";
     Spell.Host.show("map");
+    if (close_up) { view.scrollLeft = door.x * k - view.clientWidth / 2; view.scrollTop = door.y * k - view.clientHeight / 2; }
+    $("zoom").onclick = () => { close_up = !close_up; map(at); $("zoom").focus(); };
     (box.querySelector("button:not(:disabled)") || $("closeatlas")).focus();
   }
 
@@ -123,6 +132,12 @@
   function picture(it) { const c = document.createElement("canvas"); c.width = c.height = 24; const s = Spell.WorldArt.icon(it); c.getContext("2d").drawImage(s, 0, 0); return c; }
   const runeLine = (it) => { const r = W.runePower(it), out = []; if (r.power > 1.001) out.push(`+${Math.round((r.power - 1) * 100)}% spell damage`); if (r.time < 0.999) out.push(`Cast ${Math.round((1 - r.time) * 100)}% faster`); if (it.trait && !/fierce|swift/.test(it.trait)) out.push(W.TRAITS[it.trait].note); return out; };
   const modsOf = (it) => (it.rune ? runeLine(it) : I.statLines(it).concat(I.modLines(it)));
+  // What two and four pieces of the same people do together: [text, whether you have it].
+  function kinLines(it) {
+    const R = I.RACES[it.race]; if (!R) return [];
+    const n = I.kinOf(I.worn(H))[it.race] || 0, say = (m) => Object.entries(m).map(([id, v]) => I.line(id, v)).join(", ");
+    return [[`${R.name} gear, you wear ${n}`, false], [`2 pieces: ${say(R.two)}`, n > 1], [`4 pieces: ${say(R.four)}`, n > 3]];
+  }
   const blow = Spell.MOVES.lightSwing;
   // What the item itself does: attack for a weapon, one kind of defence for armour.
   function baseOf(it) {
@@ -199,6 +214,7 @@
         if (need.length) { const p = add("p", "Needs ", "dim", to); need.forEach(([k, n], i) => add("span", `${i ? ", " : ""}${k === "level" ? `level ${n}` : `${n} ${I.STAT[k]}`}`, no.includes(k) ? "lack" : "", p)); }
       }
       for (const t of modsOf(q)) add("p", t, "mod", to);
+      if (!q.rune) for (const [t, have] of kinLines(q)) add("p", t, have ? "kin on" : "kin", to);
       if (!q.rune && q === on && !I.usable(H, q)) add("p", "Does nothing until you meet what it needs.", "lack", to);
     };
     const home = W.homeOf(H, it), worn = itemAt(home), on = at.startsWith("gear") ? it : worn;

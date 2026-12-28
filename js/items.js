@@ -115,11 +115,38 @@
     desert: { name: "Asterion's Hide", base: "mail", level: 33, m: { armour: 12, block: 5, thorns: 20, hpp: 10, poise: 20 } },
     ash: { name: "Heart of the Ash Dragon", base: "ring", level: 40, m: { sp2: 35, hit2: 6, burn: 100, res2: 40, feast: 25 } },
   };
+  Object.assign(UNIQUES, {
+    dwarf: { name: "The Forge King's Oath", base: "mace", level: 23, m: { force: 25, hit2: 3, open: 22, steady: 12, hp: 25 } },
+    crow: { name: "The Crow Lord's Mask", base: "hood", level: 16, m: { crit: 6, evade: 5, find: 20, critdmg: 22, steady: 10 } },
+    // from the bottom of the dungeons
+    "d-moor": { name: "Barrow King's Signet", base: "ring", level: 14, m: { spell: 7, blade: 7, regen: 0.4, sp1: 14, hp: 15 } },
+    "d-fields": { name: "Drums of the Pit", base: "gauntlets", level: 17, m: { heavy: 14, force: 16, thorns: 8, armour: 6, rage: 18 } },
+    "d-crow": { name: "Gaoler's Keys", base: "amulet", level: 18, m: { counter: 24, riposte: 14, parry: 2, xp: 6, find: 15 } },
+    "d-spider": { name: "Broodmother's Tread", base: "boots", level: 20, m: { dash: 14, trail3: 4.5, evade: 5, move: 7, vines: 80 } },
+    "d-dwarf": { name: "Wall of Khardum", base: "mail", level: 25, m: { armour: 8, block: 4, res2: 25, poise: 18, hp: 35 } },
+    "d-swamp": { name: "Mossback's Heartwood", base: "pole", level: 26, m: { leech: 3, hit3: 4, counter: 28, open: 20, regen: 0.8 } },
+    "d-elf": { name: "Moonlit Raiment", base: "robe", level: 30, m: { shield: 22, recharge: 28, sp1: 24, rune: 9, mend: 3 } },
+    "d-desert": { name: "Horn of the White Bull", base: "axe", level: 35, m: { heavy: 22, crit: 8, critdmg: 35, force: 20, hit4: 5 } },
+    "d-ash": { name: "Rod of the Pit Lord", base: "staff", level: 40, m: { spell: 16, sp2: 28, burn: 80, wide: 20, mend: 3 } },
+  });
+  // Every people makes its own gear. A piece has one modifier more, one of theirs; two and four pieces
+  // of the same people do something extra together. bases: what they make.
+  const RACES = {
+    moor: { name: "Gravebound", bases: ["sword", "staff", "circlet", "robe", "helm", "wraps", "ring", "slippers"], mods: ["mend", "sp4", "shield", "rage", "spell", "calm"], two: { spell: 6, mend: 1.5 }, four: { shield: 18, sp4: 18, blade: 6 } },
+    fields: { name: "Orcish", bases: ["axe", "mace", "helm", "mail", "gauntlets", "greaves", "amulet"], mods: ["heavy", "force", "rage", "open", "thorns", "hp"], two: { heavy: 10, force: 10 }, four: { open: 22, hpp: 8 } },
+    crow: { name: "Outlaw", bases: ["dagger", "sword", "hood", "jerkin", "gloves", "boots", "ring"], mods: ["crit", "critdmg", "find", "dash", "evade"], two: { crit: 4, find: 12 }, four: { critdmg: 28, dash: 10 } },
+    spider: { name: "Silkspun", bases: ["dagger", "hood", "wraps", "slippers", "robe", "jerkin", "amulet"], mods: ["hit3", "sp3", "leech", "lay3", "evade", "trail3"], two: { dash: 10, hit3: 2 }, four: { leech: 2.5, sp3: 20 } },
+    dwarf: { name: "Dwarven", bases: ["mace", "axe", "helm", "mail", "gauntlets", "greaves", "ring"], mods: ["armour", "block", "base", "poise", "res2", "force"], two: { armour: 5, poise: 12 }, four: { block: 4, hpp: 8 } },
+    swamp: { name: "Mosstroll", bases: ["mace", "pole", "jerkin", "greaves", "boots", "gloves", "amulet"], mods: ["regen", "hp", "vines", "steady", "thorns", "hpp"], two: { regen: 0.4, hp: 25 }, four: { regen: 0.8, thorns: 10 } },
+    elf: { name: "Elven", bases: ["dagger", "pole", "staff", "hood", "circlet", "jerkin", "gloves", "boots", "ring"], mods: ["haste", "evade", "crit", "move", "rune", "parry"], two: { evade: 4, haste: 5 }, four: { crit: 8, move: 7, rune: 8 } },
+    desert: { name: "Sunhorn", bases: ["axe", "sword", "helm", "mail", "circlet", "robe", "greaves", "amulet"], mods: ["thorns", "armour", "critdmg", "burn", "calm", "sp2"], two: { calm: 40, thorns: 8 }, four: { armour: 6, critdmg: 30 } },
+    ash: { name: "Infernal", bases: ["sword", "staff", "axe", "robe", "mail", "gauntlets", "wraps", "ring"], mods: ["hit2", "sp2", "burn", "lay2", "res2", "feast"], two: { sp2: 12, hit2: 2 }, four: { burn: 40, feast: 12, res2: 20 } },
+  };
   const WILD = [["Grim", "Raven", "Storm", "Blood", "Dusk", "Iron", "Bone", "Ember", "Wolf", "Frost", "Doom", "Gale"], { weapon: ["Bite", "Song", "Edge", "Reaver"], head: ["Brow", "Gaze", "Crown"], neck: ["Charm", "Eye", "Knot"], body: ["Shell", "Ward", "Hide"], hands: ["Grip", "Grasp", "Fist"], feet: ["Stride", "Tread", "March"], ring: ["Loop", "Coil", "Turn"] }];
 
   const total = (it) => Object.values(it.s).reduce((a, b) => a + b, 0);
   const value = (id, level, k) => { const [, , lo, hi] = MODS[id], v = (lo + ((hi - lo) * Math.min(40, level)) / 40) * k; return FINE.has(id) ? Math.max(0.1, Math.round(v * 10) / 10) : Math.max(1, Math.round(v)); };
-  function makeGear(base, level, q, rnd) {
+  function makeGear(base, level, q, rnd, race) {
     const B = GEAR[base], s = {}, m = {};
     const n = Math.max(1, Math.round((0.7 + level * 0.15) * (1 + q * 0.12)));
     const first = B.main[Math.floor(rnd() * B.main.length)];
@@ -127,10 +154,11 @@
     const pool = Object.keys(MODS).filter((id) => MODS[id][1].includes(LETTER[B.slot]) && (!ONLY[id] || ONLY[id].includes(B.def)));
     for (let k = 0; k < COUNT[q] && pool.length; k++) { const id = pool.splice(Math.floor(rnd() * pool.length), 1)[0]; m[id] = value(id, level, 0.7 + rnd() * 0.3 + q * 0.03); }
     const it = { base, level, q, s, m };
+    if (race) { const own = RACES[race].mods.filter((id) => pool.includes(id) || m[id]), id = own[Math.floor(rnd() * own.length)]; it.race = race; if (id) m[id] = Math.round(((m[id] || 0) + value(id, level, 0.8 + rnd() * 0.2)) * 10) / 10; }
     if (q === 3) { const [a, b] = [WILD[0], WILD[1][B.slot]]; it.name = `${a[Math.floor(rnd() * a.length)]} ${b[Math.floor(rnd() * b.length)].toLowerCase()}`; }
     return it;
   }
-  function makeUnique(id) { const U = UNIQUES[id], B = GEAR[U.base]; return { base: U.base, level: U.level, q: 4, name: U.name, s: { [B.main[0]]: Math.round((0.7 + U.level * 0.15) * 1.5) }, m: Object.assign({}, U.m) }; }
+  function makeUnique(id) { const U = UNIQUES[id], B = GEAR[U.base]; return { race: id.replace("d-", ""), base: U.base, level: U.level, q: 4, name: U.name, s: { [B.main[0]]: Math.round((0.7 + U.level * 0.15) * 1.5) }, m: Object.assign({}, U.m) }; }
   // ---- what level and quality do to the item itself ----
   const SHARE = { head: 0.22, body: 0.42, hands: 0.16, feet: 0.2 }, BETTER = [1, 1.05, 1.1, 1.18, 1.25];
   // Attack on health and posture, where 1 is a fighter of the duel. A sword of level 40 cuts four times as deep as one of level 1.
@@ -155,7 +183,7 @@
   // "Burning axe of the leech": the first two modifiers give the name.
   function gearName(it) {
     if (it.name) return it.name;
-    const [a, b] = Object.keys(it.m || {}), n = GEAR[it.base].name;
+    const [a, b] = Object.keys(it.m || {}), n = (it.race && RACES[it.race] ? RACES[it.race].name + " " : "") + GEAR[it.base].name;
     return !a ? `${QUALITY[it.q]} ${n.toLowerCase()}` : `${MODS[a][4]} ${n.toLowerCase()}${b ? " " + MODS[b][5] : ""}`;
   }
   const line = (id, v) => { const t = MODS[id][0], x = (v < 0 && t.startsWith("+") ? t.slice(1) : t).replace("#", v); return x[0].toUpperCase() + x.slice(1); };
@@ -164,9 +192,11 @@
 
   // Everything worn, added up. Each kind has a ceiling, so no single thing can run away.
   const TOP = { haste: 28, crit: 45, evade: 32, armour: 45, res1: 75, res2: 75, res3: 75, res4: 75, poise: 60, steady: 60, rune: 40, parry: 6, leech: 8, mend: 8, vines: 100, regen: 3, recharge: 60, move: 20, wide: 60, lay1: 100, lay2: 100, lay3: 100, lay4: 80 };
+  const kinOf = (gear) => { const n = {}; for (const it of Object.values(gear)) if (it && RACES[it.race]) n[it.race] = (n[it.race] || 0) + 1; return n; };
   function sums(gear) {
-    const n = {};
-    for (const it of Object.values(gear)) if (it && it.m) for (const id in it.m) if (MODS[id]) n[id] = (n[id] || 0) + it.m[id];
+    const n = {}, kin = kinOf(gear), more = (m) => { for (const id in m) if (MODS[id]) n[id] = (n[id] || 0) + m[id]; };
+    for (const it of Object.values(gear)) if (it && it.m) more(it.m);
+    for (const r in kin) { if (kin[r] > 1) more(RACES[r].two); if (kin[r] > 3) more(RACES[r].four); }
     for (const id in n) n[id] = Math.round(Math.min(TOP[id] === undefined ? 1e9 : TOP[id], n[id]) * 10) / 10;
     return n;
   }
@@ -194,5 +224,5 @@
     };
   }
 
-  Spell.Items = { STAT, SLOTS, GEAR, QUALITY, MODS, UNIQUES, EL, total, makeGear, makeUnique, gearName, line, attackOf, defenceOf, needsOf, lacks, usable, worn, statLines, modLines, sums, effects };
+  Spell.Items = { STAT, SLOTS, GEAR, QUALITY, MODS, UNIQUES, RACES, kinOf, EL, total, makeGear, makeUnique, gearName, line, attackOf, defenceOf, needsOf, lacks, usable, worn, statLines, modLines, sums, effects };
 })(typeof window === "undefined" ? globalThis : window);

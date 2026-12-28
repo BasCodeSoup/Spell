@@ -50,22 +50,25 @@
     const runes = [0, 1, 2, 3].map(() => [null, null, null, null]);
     runes[0][0] = makeRune(0, 1); runes[1][0] = makeRune(1, 1); runes[2][0] = makeRune(2, 1); runes[3][1] = makeRune(3, 2);
     return {
-      v: 5, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
+      v: 6, ways: { town: 1 }, seen: "", level: 1, xp: 0, points: 0, stats: { str: 0, vit: 0, agi: 0, mag: 0 },
       gear: Object.assign(...Object.keys(SLOTS).map((k) => ({ [k]: null })), { weapon: { base: "sword", level: 0, q: 0, s: {}, m: {} } }),
       runes, pouch: empty(POUCH), bag: empty(BAG), store: empty(STORE), opened: {}, slain: {}, map: "home", x: 6, y: 6.5, hp: 1, flasks: 3, frames: 0,
     };
   }
   // A save from this or an older version, made whole; anything unreadable gives nothing.
   function readSave(d) {
-    if (!d || typeof d !== "object" || ![1, 2, 3, 4, 5].includes(d.v) || !d.stats || !Array.isArray(d.runes)) return null;
+    if (!d || typeof d !== "object" || ![1, 2, 3, 4, 5, 6].includes(d.v) || !d.stats || !Array.isArray(d.runes)) return null;
     const H = Object.assign(newHero(), d);
-    if (d.v < 3) { H.seen = ""; if (H.map === "world") [H.x, H.y] = DOOR; } // the land was laid out anew: you start in front of your house
+    if (d.v < 6) { // the land was laid out anew: you start in front of your house, and its chests are full again
+      H.seen = ""; if (H.map === "world") [H.x, H.y] = DOOR;
+      H.ways = { town: 1 }; H.opened = Object.fromEntries(Object.entries(H.opened).filter(([k]) => /^(camp|graveyard|glade|shrine|cave-.*)$/.test(k)));
+    }
     const ok = (it) => it && (it.rune ? (Spell.BOOK[it.rune[0]] || {})[it.rune[1]] : GEAR[it.base]);
     const whole = (box, n) => { const all = (Array.isArray(box) ? box : []).map((it) => (ok(it) ? it : null)); while (all.length > n && all.includes(null)) all.splice(roomIn(all), 1); return all.concat(empty(n)).slice(0, n); };
     H.bag = whole(H.bag, BAG); H.store = whole(H.store, STORE);
     H.pouch = whole(H.pouch, POUCH);
     if (d.v < 4) for (const box of [H.bag, H.store]) box.forEach((it, k) => { const room = roomIn(H.pouch); if (it && it.rune && room >= 0) { H.pouch[room] = it; box[k] = null; } }); // runes moved out of the bag
-    H.v = 5;
+    H.v = 6;
     H.runes = newHero().runes.map((first, k) => { const row = whole(d.runes[k], 4).map((it) => (it && it.rune && it.rune[0] === k ? it : null)); return row.some(Boolean) ? row : first; });
     H.gear = Object.assign(newHero().gear, d.gear);
     if (d.v < 5) for (const box of [H.bag, H.store, Object.values(H.gear)]) for (const it of box) if (it && it.m && it.m.regen) it.m.regen = Math.max(0.1, Math.round(it.m.regen * 2.7) / 10); // health came back far too fast
@@ -103,7 +106,7 @@
 
   // ---- maps ----
   // kind says what stands on a tile, ground what it is made of. See worldart.js for how they look.
-  const DOOR = [172, 164.6], MINE = [150, 198]; // where you come out of your house and out of the old mine
+  const DOOR = [162, 354.6], MINE = [140, 388]; // where you come out of your house and out of the old mine
   const TREE = 1, ROCK = 2, HOUSE = 3, FENCE = 4, WATER = 5, PROP = 6, WALL = 7, RUIN = 8, PEAK = 9, CROWN = 10, RAIL = 11; // PEAK and CROWN are the higher steps of a mountain
   const GRASS = 0, DIRT = 1, COBBLE = 2, WOOD = 3, CAVE = 4, SAND = 5, MUD = 6, ASH = 7, MOOR = 8, NEEDLES = 9, MEADOW = 10, FURROW = 11, WHEAT = 12, STAIRS = 13, RED = 14, GREENS = 15;
   const hash = (x, y) => { let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
@@ -142,11 +145,14 @@
     deco(type, x, y) { this.props.push({ type, x: x + 0.5 + this.ox, y: y + 0.5 + this.oy }); } // stands in nobody's way
     stand(type, x, y) { this.deco(type, x, y); } // on top of a cliff
     big(type, x, y, w, h) { this.rect(x - (w >> 1), y - h + 1, w, h, PROP); this.deco(type, x, y); } // (x, y) is the middle of its foot
+    named(name, x0, y0, x1, y1) { this.places.push([name, x0 + this.ox, y0 + this.oy, x1 + this.ox, y1 + this.oy]); }
     hole(x, y) { for (let k = 0; k < 9; k++) if (this.get(x, y - k) !== 0 && this.get(x, y - k + 1) === 0) { this.deco("hole", x, y - k); return; } } // a cave mouth in the cliff to the north
     molten(x, y, w, h) { this.lava = (this.lava || []).concat([[x + this.ox, y + this.oy, x + w + this.ox, y + h + this.oy]]); } // water in this box glows
     ring(cx, cy, rx, ry, ix, iy, kind, keep) { /* keep: not over a road */ for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) { const n = noise((x + cx + this.ox) / 4, (y + cy + this.oy) / 4) * 0.25; if ((x / rx) ** 2 + (y / ry) ** 2 < 0.85 + n && (x / ix) ** 2 + (y / iy) ** 2 > 0.85 + n && !(keep && this.onRoad(cx + x, cy + y))) this.set(cx + x, cy + y, kind); } }
     folk(x, y, look, name, text) { this.thing("folk", x, y, { look, name, text }); }
     house(x, y, w, h, roof, door, sort) { this.houses.push({ x: x + this.ox, y: y + this.oy, w, h, roof, door, sort }); this.rect(x, y, w, h, HOUSE); }
+    // The way down into the dungeon of a domain; spot finds free ground.
+    stairs(id, spot) { const at = spot(0, 2, 6); if (!at) return; const [x, y] = at; this.rect(x - 1, y - 2, 3, 2, PROP); this.deco("delve", x, y - 1); this.set(x, y, 0); this.set(x, y + 1, 0); this.portals.push({ x: x + 0.5 + this.ox, y: y + 0.5 + this.oy, to: "d-" + id }); }
     pack(type, list, level) { for (const [x, y] of list) this.spawns.push({ type, level, x: x + 0.5 + this.ox, y: y + 0.5 + this.oy }); }
   }
 
@@ -156,7 +162,7 @@
       L.rect(0, 0, 12, 2, WALL); L.rect(0, 0, 1, 10, WALL); L.rect(11, 0, 1, 10, WALL); L.rect(0, 8, 12, 2, WALL); L.rect(5, 8, 2, 1, 0);
       L.thing("bed", 2, 3); L.set(2, 4, PROP); L.thing("storage", 8, 2); L.prop("table", 8, 5); L.prop("barrel", 10, 2); L.prop("crate", 1, 7);
       L.portals.push({ x: 6, y: 8.3, to: "world", tx: DOOR[0], ty: DOOR[1] });
-      L.safe = [0, 0, 12, 10];
+      L.safe = [[0, 0, 12, 10]];
       return L;
     },
     cave() {
@@ -252,6 +258,7 @@
     Object.assign(H, { map: a.map.id, x: p.x, y: p.y, hp: Math.max(0.05, p.hp / p.kit.hp), flasks: p.flasks });
     return H;
   }
+  const isSafe = (L, x, y) => !!L.safe && L.safe.some((b) => inBox(b, x, y));
   const inBox = (b, x, y) => b && x >= b[0] && y >= b[1] && x < b[2] && y < b[3];
   function placeName(a) { const p = a.s.players[0], q = a.map.places.find(([, ...b]) => inBox(b, p.x, p.y)); return q ? q[0] : a.map.zone ? zoneAt(a).name : a.map.name; }
   const zoneAt = (a) => { const p = a.s.players[0]; return a.map.zones[a.map.zone[Math.floor(p.y) * a.map.w + Math.floor(p.x)]]; };
@@ -266,6 +273,9 @@
     a.H.seen = s;
     const z = zoneAt(a);
     if (z !== a.zone) { if (a.zone !== undefined || z.level) a.s.events.push({ type: "zone", zone: z }); a.zone = z; }
+    const t = a.map.places.find((q) => (q[6] === "city" || q[6] === "town") && inBox(q.slice(1, 5), p.x, p.y)); // a city or town says its name when you walk in
+    if (t && t !== a.town) a.s.events.push({ type: "zone", zone: { name: t[0], people: t[6] === "city" ? "City" : "Town" } });
+    a.town = t;
   }
   function travel(a, id) { // from one waystone to another
     const t = a.map.things.find((q) => q.type === "waystone" && q.id === id);
@@ -338,7 +348,7 @@
     const s = a.s, p = s.players[i], m = a.mobs[i], T = m.T || MONSTERS[m.type], h = s.players[0];
     const out = Object.assign({}, Spell.NO_INPUT), dx = h.x - p.x, dy = h.y - p.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
     const hx = m.home.x - p.x, hy = m.home.y - p.y, away = Math.hypot(hx, hy);
-    const lost = h.hp <= 0 || inBox(a.map.safe, h.x, h.y);
+    const lost = h.hp <= 0 || isSafe(a.map, h.x, h.y);
     if (!m.awake) {
       if (!lost && ((d < T.sight && !Spell.shielded(s, p, h)) || p.sinceHit < 5)) {
         m.awake = true; m.cd = 25 + a.rnd() * 30;
@@ -421,7 +431,10 @@
     const from = Spell.ALL_RUNES.filter(([k, v]) => Spell.BOOK[k][v][2] <= level + (boss ? 3 : 0)), [k, v] = from[Math.floor(a.rnd() * from.length)], t = Object.keys(TRAITS);
     return makeRune(k, v, quality(a, boss, 0), a.rnd() < (boss ? 0.8 : 0.4) ? t[Math.floor(a.rnd() * t.length)] : null);
   }
-  const randomGear = (a, level, boss) => { const top = Object.keys(STATS).sort((x, y) => a.H.stats[y] - a.H.stats[x]).slice(0, 2), mine = (b) => !GEAR[b].need || top.some((k) => GEAR[b].need[k]), all = Object.keys(GEAR).filter((b) => a.H.level < 3 || a.rnd() < 0.5 || mine(b)); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss, level), a.rnd); };
+  const raceBase = (a, race) => { const all = Spell.Items.RACES[race].bases, fit = all.filter((b) => !lacksStats(a.H, b)); const from = fit.length && a.rnd() < 0.6 ? fit : all; return from[Math.floor(a.rnd() * from.length)]; };
+  // Whether gear of this kind asks for something you put nothing in.
+  const lacksStats = (H, b) => Object.keys(GEAR[b].need || {}).some((k) => !H.stats[k]);
+  const randomGear = (a, level, boss, race) => { if (race && a.rnd() < (boss ? 0.7 : 0.4)) return makeGear(raceBase(a, race), level, quality(a, boss, level), a.rnd, race); const top = Object.keys(STATS).sort((x, y) => a.H.stats[y] - a.H.stats[x]).slice(0, 2), mine = (b) => !GEAR[b].need || top.some((k) => GEAR[b].need[k]), all = Object.keys(GEAR).filter((b) => a.H.level < 3 || a.rnd() < 0.5 || mine(b)); return makeGear(all[Math.floor(a.rnd() * all.length)], level, quality(a, boss, level), a.rnd); };
   function drop(a, item, x, y) { a.drops.push({ item, x, y, t: 0 }); }
   const heal = (p, n) => { p.hp = Math.min(p.kit.hp, p.hp + n); };
   function slay(a, i) {
@@ -429,7 +442,7 @@
     p.off = true; m.dead = 1; m.awake = false;
     a.H.slain[m.type] = (a.H.slain[m.type] || 0) + 1;
     a.s.events.push({ type: "slain", who: i, monster: m.type, xp: T.xp, x: p.x, y: p.y });
-    if (a.rnd() < T.gear) drop(a, randomGear(a, T.level, T.boss), p.x, p.y);
+    if (a.rnd() < T.gear) drop(a, randomGear(a, T.level, T.boss, T.race), p.x, p.y);
     if (a.rnd() < T.rune) drop(a, randomRune(a, T.level, T.boss), p.x + (a.rnd() - 0.5), p.y + 0.4);
     const h = a.s.players[0], X = h.perks;
     if (X.feast && h.hp > 0) heal(h, X.feast);
@@ -450,9 +463,9 @@
     if (H.points) return ["You have grown, but you haven't chosen how. Spend your points on what you want to be."];
     if (!o.glade) return ["Cross the bridge and look behind the pasture. An overgrown path goes north from there, and it leads somewhere."];
     if (!o.graveyard) return ["Take the north gate and turn west in the wood. Something is kept in the old graveyard."];
-    if (!o.camp) return ["Orcs sit in the burnt farm at the end of the east road. Draw them out one by one, and mind the big one."];
+    if (!o.camp) return ["Orcs sit in the burnt farm east of the river. Draw them out one by one, and mind the big one."];
     if (!o["cave-end"]) return ["The old mine lies in the cliff behind the western fields. A knight is buried at the far end, and he doesn't like it."];
-    const next = [["moor", "Greywind Pass climbs west to the Pale Moor. The further you go in, the longer they have been dead."], ["fields", "South-west lies the Red Canyon. The orcs have cut their stronghold into the mountain: a gate, a yard, caves, a ward, and then the hall."], ["spider", "North, the woods go quiet. Follow the webs if you want to find the Queen, and turn around if you don't."], ["swamp", "East, the road becomes boards and the land becomes water. Trolls heal, so don't give them time."], ["elf", "The elves of Goldenwood shoot first. Hide behind a tree and come close."], ["desert", "Down the Sunstair lies the desert, and at its far end a labyrinth. Asterion lives in the middle."], ["ash", "Beyond the moor the ground is ash. If you go there, it is for the dragon."]].find(([z]) => !o["boss-" + z]);
+    const next = [["moor", "The Pale Moor lies north-west, past the shore road. No path leads there any more. The further you go in, the longer they have been dead."], ["fields", "Go west and then south over the Ember Downs. The orcs have cut their stronghold into the red rock: a gate, a yard, caves, a ward, and then the hall."], ["crow", "South of Oakhollow the pines close up. Outlaws hold an old keep in there, and they rob all three cities from it."], ["spider", "Leave the Karrowgate road at Millbrook and go north, until the woods go quiet. Follow the webs if you want to find the Queen."], ["dwarf", "Behind Karrowgate an old cairn road climbs to the dwarves. They don't open their gate. You will have to."], ["swamp", "Between the three cities lies a mere with islands. Trolls heal, so don't give them time. Fire helps."], ["elf", "Follow the moor east from Highcairn until the leaves turn gold. The elves shoot first."], ["desert", "Through the south gate of Port Solace, where the grass stops, the sand has swallowed a city. The bulls live under it."], ["ash", "North of Cinderwatch the ground is warm. There is a dragon. I have nothing wise to say about dragons."]].find(([id]) => !o["boss-" + id]);
     return [next ? next[1] : "There is nothing left in this province that you should fear. They should fear you."];
   }
   function use(a) {
@@ -461,8 +474,9 @@
     if (t.type === "chest") {
       a.H.opened[t.id] = 1;
       const L = t.loot;
-      L.runes.forEach(([k, v], n) => drop(a, makeRune(k, v, 1), p.x + 0.2 * n, p.y));
-      L.gear.forEach((g) => drop(a, UNIQUES[g] ? makeUnique(g) : g ? makeGear(g, L.level, L.q || 1, a.rnd) : randomGear(a, L.level, true), p.x, p.y));
+      if (L.runes === "any") drop(a, randomRune(a, L.level, true), p.x + 0.4, p.y);
+      else L.runes.forEach(([k, v], n) => drop(a, makeRune(k, v, 1), p.x + 0.2 * n, p.y));
+      L.gear.forEach((g) => drop(a, UNIQUES[g] ? makeUnique(g) : g ? makeGear(g, L.level, L.q || 1, a.rnd) : randomGear(a, L.level, true, L.race), p.x, p.y));
       ev.push({ type: "chest", x: t.x, y: t.y });
     } else if (t.type === "storage") ev.push({ type: "storage" });
     else if (t.type === "waystone") { const fresh = !a.H.ways[t.id]; a.H.ways[t.id] = 1; p.flasks = FLASKS; ev.push({ type: "waystone", id: t.id, fresh }); }
@@ -482,6 +496,13 @@
       a.H[box][room] = it; a.s.events.push({ type: "loot", item: it });
       return false;
     });
+  }
+
+  // Where a portal puts you: at a fixed spot, at the start of a dungeon, or back at the stairs you came from.
+  function landing(g) {
+    if (g.tx) return [g.tx, g.ty];
+    const there = mapOf(g.to), up = g.back && there.portals.find((q) => q.to === g.back);
+    return up ? [up.x, up.y + 0.6] : there.arrive;
   }
 
   function step(a, input) {
@@ -512,14 +533,14 @@
     if (h.shield < h.kit.shield && a.calm > SHIELD_AFTER * (1 - h.perks.recharge)) h.shield = Math.min(h.kit.shield, h.shield + h.kit.shield / 180);
     if (h.perks.regen) heal(h, h.perks.regen / 60);
     if (h.perks.riposte && s.events.some((e) => (e.type === "parry" || e.type === "counter") && e.who === 0)) heal(h, h.perks.riposte);
-    if (inBox(a.map.safe, h.x, h.y)) h.hp = Math.min(h.kit.hp, h.hp + h.kit.hp * 0.0002);
+    if (isSafe(a.map, h.x, h.y)) h.hp = Math.min(h.kit.hp, h.hp + h.kit.hp * 0.0002);
     a.whole = h.hp + h.shield;
     pickUp(a);
     if (s.frame % 20 === 0) explore(a);
     if (input && input.use) use(a);
-    const g = a.map.portals.find((q) => Math.hypot(q.x - h.x, q.y - h.y) < 0.75);
+    const g = a.map.portals.find((q) => Math.abs(q.x - h.x) < 0.75 && Math.abs(q.y - h.y) < 0.75 && Math.hypot(q.x - h.x, q.y - h.y) < 0.75);
     if (!g) a.gate = false;
-    else if (!a.gate && h.state === "free") { const ev = s.events; H.flasks = h.flasks; enter(a, g.to, g.tx, g.ty); a.s.events = ev.concat({ type: "travel", to: g.to }); }
+    else if (!a.gate && h.state === "free") { const ev = s.events; H.flasks = h.flasks; enter(a, g.to, ...landing(g)); a.s.events = ev.concat({ type: "travel", to: g.to }); }
     return a;
   }
   function wakeUp(a) { a.over = 0; a.s.players[0].hp = 1; enter(a, "home", 6, 5); }
@@ -558,6 +579,6 @@
   const stow = (a, from, box) => { const k = roomIn(a.H[box]); return k >= 0 && drag(a, from, `${box} ${k}`); }; // to the first free place
   function discard(a, at) { const [box, k] = boxOf(a.H, at); if (/^(bag|store|pouch)/.test(at)) box[k] = null; }
 
-  Spell.World = { STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, POUCH, FLASKS, TOP_LEVEL, POINTS, spare, tidy, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN, PEAK, CROWN, RAIL }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW, FURROW, WHEAT, STAIRS, RED, GREENS }, Land, DOOR, atLevel,
+  Spell.World = { isSafe, landing, STATS, SLOTS, GEAR, QUALITY, TRAITS, MONSTERS, MAPS, BAG, STORE, POUCH, FLASKS, TOP_LEVEL, POINTS, spare, tidy, VERB, KIND: { TREE, ROCK, HOUSE, FENCE, WATER, PROP, WALL, RUIN, PEAK, CROWN, RAIL }, GROUND: { GRASS, DIRT, COBBLE, WOOD, CAVE, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW, FURROW, WHEAT, STAIRS, RED, GREENS }, Land, DOOR, MINE, atLevel,
     curve, need, total, travel, CELL, zoneAt, makeGear, makeRune, itemName, runePower, newHero, readSave, sum, kitOf, mapOf, create, enter, step, store, wakeUp, atHand, placeName, spend, equip, discard, drag, fits, look, homeOf, stow, fighterOf, gain, noise, hash };
 })(typeof window === "undefined" ? globalThis : window);

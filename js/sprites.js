@@ -206,14 +206,16 @@
     if (!head && back[2] < 0) p.disc(back[0], back[1], 5, lit(HAIR));
     ball(p, 0, hy, r, r, a, (d, e, l) => {
       const side = Math.abs(d), eye = side > 0.22 && side < 0.5 && e > -0.12 && e < 0.2;
-      if (head === "hood") return side < 1 && e < 0.42 ? (eye ? INK : e > 0.2 ? SKIN[0] : SKIN[l]) : side < 1.15 && e < 0.55 ? K.trim : C[l];
+      if (head === "hood") return side < 1 && e < 0.42 ? (eye ? INK : K.mask && e < 0 ? K.mask[l] : e > 0.2 ? SKIN[0] : SKIN[l]) : side < 1.15 && e < 0.55 ? K.trim : C[l];
       if (head === "circlet" && e > 0.3 && e < 0.44) return side < 0.12 ? "#a9e0ff" : K.trim;
       if (head === "helm") return e > 0.28 || side > 1.35 || (side < 0.09 && e > -0.2) ? (e > 0.28 && e < 0.44 ? K.trim : K.metal[l]) : eye ? INK : SKIN[l];
+      if (K.mask && e < -0.02 && side < 1.5) return K.mask[l]; // a cloth over mouth and nose
       return e > 0.42 || side > 1.3 ? HAIR[l] : eye ? INK : SKIN[l];
     });
     if (head === "hood") { const q = at(Math.PI, 0.7, 1.15); p.disc(q[0], q[1], 2.6, lit(C)); }
     if (!head) for (const j of [-0.5, 0, 0.5]) { const q = at(j, 0.85, 1.02); p.disc(q[0], q[1], 2.2, lit(HAIR)); }
     if (K.ears) { for (const s of [-1, 1]) for (let j = 0; j < 6; j++) { const [x, y] = at((s * Math.PI) / 2, 0.1 + j * 0.07, 0.95 + j * 0.13); p.disc(x, y, 1.7 - j * 0.24, lit(SKIN)); } if (K.crown) band(p, at, K.trim); return; }
+    if (K.mask) { if (K.feathers) for (const s of [-1, 1]) for (let j = 0; j < 6; j++) { const [x, y] = [-fy * s * (6 + j) - fx * j * 0.6, by - 4 - Math.sin(j * 0.6) * 3 + j * 0.8]; p.disc(x, y, 2.6 - j * 0.25, lit(BLACK)); } if (K.crown) band(p, at, K.trim); return; }
     const sx = -fx * 3; p.ellipse(sx * 0.3, hy + 6.6, 5, 2, lit(["#7d1a2e", "#b3283a", "#dc4540", "#f47a5c"])); // the red scarf that marks you
   }
   const band = (p, at, c) => { for (let j = 0; j < 16; j++) { const [x, y, z] = at((j / 16) * TAU, 0.55, 1.05); if (z > -0.1) { p.rect(Math.round(x), Math.round(y) - 2, 2, 3, c); if (j % 2) p.set(x, y - 3, "#fff6c9"); } } }; // a crown
@@ -282,6 +284,38 @@
     };
     if (fy > 0) { back(); front(); } else { front(); back(); }
   }
+  // An animal on four legs: wolf, boar or bear. long: how stretched it is; snout: how far its nose reaches;
+  // tail: its length; ruff: thick fur on neck and back; tusks.
+  function beast(p, K, a, fx, fy, swing, bob) {
+    const z = K.size, C = K.skin, at = (f, s, up) => [(fx * f - fy * s) * z, (fy * f + fx * s) * 0.66 * z - up * z + bob];
+    const leg = (f, s, k) => { const [x, y] = at(f + swing * k * 1.7, s, 0); p.rect(Math.round(x - 1.4 * z), Math.round(y - 5 * z), Math.max(2, Math.round(2.8 * z)), Math.round(7 * z), C[1]); p.rect(Math.round(x - 1.6 * z), Math.round(y + 1 * z), Math.max(3, Math.round(3.4 * z)), 2, C[0]); };
+    const back = [() => leg(-K.long * 0.8, -2.8, 1), () => leg(-K.long * 0.8, 2.8, -1)], fore = [() => leg(K.long * 0.7, -2.8, -1), () => leg(K.long * 0.7, 2.8, 1)];
+    const tail = () => { for (let j = 0; j <= 8; j++) { const k = j / 8, [x, y] = at(-K.long - 2 - k * K.tail, swing * k * 0.8, 8 - k * 4); p.disc(x, y, (2.6 - k * 1.1) * z, lit(C)); } };
+    const trunk = () => { for (let j = 0; j <= 8; j++) { const k = j / 8, [x, y] = at(-K.long + k * K.long * 2, 0, 7 + Math.sin(k * 3) * (K.hump || 0.6)); p.ellipse(x, y, (4.6 + k * 1.2) * z, (4.4 + k * 1.1) * z, (u, v) => (v > 0.45 && K.belly ? K.belly : lit(C)(u, v))); } };
+    const mane = () => { if (K.ruff) for (let j = 0; j <= 6; j++) { const [x, y] = at(K.long * (0.95 - j * 0.24), 0, 11.6 - j * 0.35); p.disc(x, y, (2.6 - j * 0.18) * z, lit(K.ruff)); } };
+    const head = () => {
+      const [x, y] = at(K.long + 4.5, 0, 10);
+      for (const s of [-1, 1]) for (let j = 0; j < 4; j++) { const [u, v] = at(K.long + 3, s * 3.2, 13 + j * (K.ears || 1.3)); p.disc(u, v, (1.9 - j * 0.35) * z, C[j < 2 ? 1 : 2]); }
+      p.ellipse(x, y, 4.7 * z, 4.3 * z, lit(C));
+      if (fy > -0.75) for (let j = 0; j <= 4; j++) { const k = j / 4, [u, v] = at(K.long + 7 + k * K.snout, 0, 8.6 - k * 0.6); p.disc(u, v, (2.9 - k * 0.9) * z, lit(K.muzzle || C)); if (j === 4) p.rect(Math.round(u) - 1, Math.round(v) - 1, 3, 2, INK); }
+      if (fy > -0.6) for (const s of [-1, 1]) { const [u, v] = at(K.long + 7, s * 2.6, 11.4); if (fy > 0.35 || s * fx > 0 || Math.abs(fx) < 0.3) p.rect(Math.round(u) - 1, Math.round(v), 2, 2, K.eye); if (K.tusks) for (let j = 0; j < 4; j++) { const [q, r] = at(K.long + 9, s * (2.6 + j * 0.3), 6.6 + j); p.rect(Math.round(q), Math.round(r), 2, 2, "#efe7cc"); } }
+    };
+    back.forEach((f) => f()); fore.forEach((f) => f());
+    if (fy > 0) { tail(); trunk(); mane(); head(); } else { head(); trunk(); mane(); tail(); }
+  }
+  // A dwarf: hardly taller than wide, with a beard down to the belt.
+  function dwarf(p, K, a, fx, fy, swing, bob) {
+    const z = K.size, by = -2.5 * z + bob, hy = -10.5 * z + bob, r = 6.3 * z, at = spot(a, hy, r), C = K.cloth, M = K.metal, B = K.hair;
+    legs(p, z, fx, fy, swing, 4.4, M[1], "#3a2620");
+    if (K.robe) p.each((x, y) => { const k = (y / z + 4) / 9, w = (6.6 + k * 2) * z; return k < 0 || k > 1 || Math.abs(x) > w ? null : k > 0.84 ? K.trim : C[x < -2 ? 2 : 1]; });
+    ball(p, 0, by, 7.6 * z, 6 * z, a, (d, e, l, u, v) => { const side = Math.abs(d); if (v > 0.36 && v < 0.56) return side < 0.24 ? K.trim : "#4a2f26"; return K.robe || side < 0.55 ? C[l] : (Math.round(u * 7) + Math.round(v * 6)) & 1 ? M[l] : M[Math.max(0, l - 1)]; });
+    for (const s of [-1, 1]) p.disc(-fy * 7 * z * s, by - 1.6 * z + fx * 2.4 * s, 3.2 * z, lit(K.robe ? C : M));
+    const beard = () => { for (let j = 0; j < 7; j++) { const [x, y, w] = at(0, -0.42, 0.95 + j * 0.03); if (w > -0.35) p.ellipse(x, y + j * 1.35 * z, (5 - j * 0.55) * z, 2.4 * z, lit(B)); } };
+    if (fy < -0.2) beard();
+    ball(p, 0, hy, r, r * 0.94, a, (d, e, l) => { const side = Math.abs(d), eye = side > 0.2 && side < 0.5 && e > -0.06 && e < 0.2; if (e > 0.26) return e < 0.42 ? K.trim : K.robe ? C[l] : M[l]; return eye ? INK : side < 0.95 && e > -0.14 ? (side < 0.14 ? SKIN[3] : SKIN[l]) : B[l]; });
+    if (fy >= -0.2) { beard(); if (K.crown) { const [x, y] = at(0, -0.42, 1); p.rect(Math.round(x) - 2, Math.round(y + 7 * z), 5, 2, K.trim); } }
+    if (K.horns) horned(p, K, at, z); if (K.crown) band(p, at, K.trim);
+  }
   // The dragon: a long body with wings, a neck reaching forward and a tail behind.
   function dragon(p, K, a, fx, fy, swing, bob) {
     const C = K.skin, w = K.wings, at = (f, s, up) => [fx * f - fy * s, (fy * f + fx * s) * 0.72 - up + bob];
@@ -310,7 +344,23 @@
   const MOSS = ["#35473a", "#4e6650", "#6d8763", "#97a97b"], RED = ["#5a1a20", "#8a2a2c", "#b8483a", "#de7a52"], HIDE = ["#3a241c", "#5d3a29", "#825539", "#a97a52"], PALE = ["#5c6358", "#828a78", "#a8ad96", "#cdcfb6"];
   const GOLD = ["#8a6a2a", "#b8923c", "#dcb95a", "#f4dd94"], HORN = ["#6b5b45", "#a3906c", "#d3c39a", "#f3e9c8"], WOODS = ["#2c4a32", "#3f6843", "#5c8652", "#8cad6a"], BLACK = ["#1f1a26", "#322a3a", "#4a4052", "#6d6176"];
   const elven = (more) => foe(Object.assign({ paint: traveller, wear: { head: "", body: "", feet: "boots" }, ears: true, hair: GOLD, glove: SKIN, cloth: WOODS, trim: "#d9c58a", weapon: 2 }, more));
+  const ROUGHS = ["#3a2f26", "#5a4632", "#7a6144", "#9c8060"], NIGHTS = ["#1c1a22", "#2c2a34", "#43404c", "#625e6c"], PLATES = ["#3f434c", "#626874", "#8b929e", "#bcc2ca"], COPPERY = ["#5a2a16", "#8a4220", "#b8622e", "#dc8c4c"], ASHEN = ["#7c7870", "#a5a097", "#cbc6ba", "#eceadf"];
+  const thug = (more) => foe(Object.assign({ paint: traveller, wear: { head: "hood", body: "jerkin", feet: "boots" }, mask: ["#4a1f20", "#6b2c2b", "#8a3b36", "#a85a4c"], glove: ROUGHS, cloth: ROUGHS, trim: "#4a2f26", weapon: 2 }, more));
+  const animal = (more) => foe(Object.assign({ paint: beast, bare: true, size: 1, long: 6, tail: 7, snout: 4, eye: "#ffd257" }, more));
+  const dwarven = (more) => foe(Object.assign({ paint: dwarf, size: 1, metal: PLATES, glove: PLATES, hair: COPPERY, cloth: ["#25384f", "#355372", "#4d7296", "#7a9dbd"], trim: "#d0a040", weapon: 4 }, more));
   Object.assign(LOOKS, {
+    wolf: animal({ skin: ["#3d3d44", "#5b5c64", "#7d7e85", "#a6a7aa"], ruff: ["#33333a", "#4c4c55", "#686972", "#8a8b92"], belly: "#b9b6ac", muzzle: ["#5b5c64", "#7d7e85", "#a6a7aa", "#c9c7bf"] }),
+    alpha: animal({ size: 1.3, skin: ["#232228", "#38363e", "#524f58", "#757079"], ruff: ["#6b6a70", "#8f8e92", "#b5b3b2", "#dad7d0"], eye: "#ff7a4a" }),
+    boar: animal({ size: 1.05, long: 5, tail: 2, snout: 3.4, hump: 2.4, skin: ["#2f221d", "#4a352a", "#694c3b", "#8d6a52"], ruff: ["#211815", "#33251f", "#4a362c", "#67503f"], muzzle: ["#5a3f38", "#7d594d", "#a07868", "#c09a88"], tusks: true, ears: 0.8, eye: "#ff7a4a" }),
+    bear: animal({ size: 1.62, long: 5.4, tail: 0.5, snout: 2.6, hump: 1.8, skin: ["#33241c", "#523a2b", "#75543c", "#9b7554"], muzzle: ["#7a5a40", "#9b7554", "#b9946e", "#d2b48e"], ears: 0.7, eye: "#1d1422" }),
+    bandit: thug({}),
+    bowman: thug({ cloth: ["#2c3a2a", "#42553a", "#5c7350", "#82986e"], weapon: 1, slash: "#c9b48c" }),
+    chief: thug({ wear: { head: "", body: "mail", feet: "greaves" }, cloth: ["#4a1f20", "#6b2c2b", "#8a3b36", "#a85a4c"], metal: PLATES, hair: BLACK, weapon: 0, trim: "#c9a040", caped: true }),
+    crowlord: thug({ wear: { head: "hood", body: "mail", feet: "greaves" }, cloth: NIGHTS, mask: NIGHTS, metal: NIGHTS, feathers: true, crown: true, trim: "#c9c2b0", weapon: 0, caped: true }),
+    dwarf: dwarven({}),
+    crossbow: dwarven({ cloth: ["#4f3a22", "#735433", "#987248", "#bd986a"], hair: ["#3a2a1c", "#5a402a", "#7c5a3a", "#a07a52"], weapon: 1, slash: "#e8d08a" }),
+    runesmith: dwarven({ robe: true, hair: ASHEN, cloth: ["#5a2a20", "#7f3d2b", "#a5563a", "#c97f58"], weapon: 1, slash: "#ffb35a" }),
+    forgeking: dwarven({ size: 1.5, box: [88, 84, 44, 60], hair: ASHEN, cloth: RED, metal: ["#4a3a22", "#7a5f30", "#ab8a44", "#dcbc6c"], glove: PLATES, crown: true, weapon: 7, caped: true, trim: "#ffd98a" }),
     ghoul: foe({ paint: orc, size: 0.95, skin: PALE, plain: true, bald: true, eye: "#ff5a36", weapon: 5, glove: PALE, fur: BLACK }),
     lich: foe({ paint: bones, size: 1.25, plate: true, horns: true, weapon: 1, glove: BONE, eye: "#b8ee6a", trim: "#b8ee6a", slash: "#d8ff9c", cloth: ["#1f2f2c", "#2f4a42", "#46685a", "#6f927a"], caped: true }),
     orcguard: foe({ paint: orc, size: 1.12, iron: true, weapon: 0, glove: IRON }),

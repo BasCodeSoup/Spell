@@ -5,7 +5,9 @@ import "../js/runes.js";
 import "../js/items.js";
 import "../js/world.js";
 import "../js/places.js";
+import "../js/country.js";
 import "../js/province.js";
+import "../js/dungeons.js";
 const S = globalThis.Spell, W = S.World;
 
 // One cast in an open field. The enemies walk towards the hero and sway; they do not strike.

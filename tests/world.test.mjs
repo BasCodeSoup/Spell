@@ -6,7 +6,9 @@ import "../js/runes.js";
 import "../js/items.js";
 import "../js/world.js";
 import "../js/places.js";
+import "../js/country.js";
 import "../js/province.js";
+import "../js/dungeons.js";
 const S = globalThis.Spell, W = S.World;
 const seeded = (n) => () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
 const start = (H = W.newHero(), seed = 7) => W.create(H, seeded(seed));
@@ -19,11 +21,11 @@ function reach(L, x, y) {
 }
 
 test("everything on every map can be reached, and nobody walks off it", () => {
-  for (const [id, x, y] of [["home", 6, 5], ["world", ...W.DOOR], ["cave", 8.5, 37]]) {
+  for (const [id, x, y] of [["home", 6, 5], ["world", ...W.DOOR], ["cave", 8.5, 37], ...Object.keys(W.DELVES).map((d) => ["d-" + d, ...W.mapOf("d-" + d).arrive])]) {
     const L = W.mapOf(id), can = reach(L, x, y);
     for (let i = 0; i < L.w; i++) assert.ok(!can(i, 0) && !can(i, L.h - 1), id);
     for (let j = 0; j < L.h; j++) assert.ok(!can(0, j) && !can(L.w - 1, j), id);
-    for (const q of L.portals) { assert.ok(can(q.x, q.y), `${id} door`); const M = W.mapOf(q.to); assert.ok(!M.solid[Math.floor(q.ty) * M.w + Math.floor(q.tx)], `${id} arrival`); }
+    for (const q of L.portals) { assert.ok(can(q.x, q.y), `${id} door`); const M = W.mapOf(q.to), [u, v] = W.landing(q); assert.ok(!M.solid[Math.floor(v) * M.w + Math.floor(u)], `${id} arrival`); }
     for (const q of L.spawns) assert.ok(can(q.x, q.y), `${id} ${q.type} ${q.x},${q.y}`);
     for (const t of L.things) assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => can(t.x + a, t.y + b)), `${id} ${t.type} ${t.x},${t.y}`);
   }
@@ -37,7 +39,7 @@ test("the province holds every zone, its ruler, a waystone, and all runes", () =
     assert.ok(L.things.some((q) => q.id === "boss-" + Z.id), Z.id);
   }
   assert.equal(new Set(L.things.filter((t) => t.id).map((t) => t.type + t.id)).size, L.things.filter((t) => t.id).length);
-  const all = new Set([...W.newHero().runes.flat().filter(Boolean).map((r) => r.rune), ...["cave", "world"].flatMap((m) => W.mapOf(m).things).flatMap((t) => (t.loot ? t.loot.runes : []))].map(String));
+  const all = new Set([...W.newHero().runes.flat().filter(Boolean).map((r) => r.rune), ...["cave", "world"].flatMap((m) => W.mapOf(m).things).flatMap((t) => (t.loot && Array.isArray(t.loot.runes) ? t.loot.runes : []))].map(String));
   assert.equal(all.size, S.ALL_RUNES.length);
   assert.equal(S.ALL_RUNES.length, 32);
 });
@@ -53,7 +55,7 @@ test("deeper in a domain is further from home and holds stronger creatures", () 
   const L = W.mapOf("world"), far = steps(L);
   for (const Z of W.ZONES) if (Z.boss) {
     const R = W.PLACES.DOMAINS[Z.id].rooms, near = (q) => L.spawns.filter((s) => s.level && Math.abs(s.x - q.at[0]) < q.r[0] && Math.abs(s.y - q.at[1]) < q.r[1]);
-    const seat = R[R.length - 1], gate = R[0]; assert.deepEqual([gate.d, seat.d], [0, 1]);
+    const seat = R.find((q) => q.d === 1), gate = R[0]; assert.deepEqual([gate.d, seat.d], [0, 1]);
     for (const q of R) if (q !== seat) assert.ok(far(q) < far(seat), `${q.n} lies beyond ${seat.n}`);
     assert.ok(Math.max(...near(gate).map((s) => s.level)) < Math.min(...near(seat).map((s) => s.level)), Z.id);
   }
@@ -61,8 +63,39 @@ test("deeper in a domain is further from home and holds stronger creatures", () 
 
 test("the orc stronghold is entered by its gates only", () => {
   const L = W.mapOf("world"), F = W.PLACES.DOMAINS.fields.rooms, shut = (y, x0, x1) => { const f = steps(L, (x, v) => v === y && x >= x0 && x <= x1); return F.map((q) => f(q) < Infinity); };
-  assert.deepEqual(shut(272, 62, 74), [true, true, true, true, false, false, false, false, false]);
-  assert.deepEqual(shut(227, 40, 54), [true, true, true, true, true, true, true, true, false]);
+  assert.deepEqual(shut(569, 82, 94), [true, true, true, true, false, false, false, false, false]);
+  assert.deepEqual(shut(524, 60, 74), [true, true, true, true, true, true, true, true, false]);
+});
+
+test("every dungeon has its ruler, more than a dozen fights and stairs both ways", () => {
+  const L = W.mapOf("world");
+  assert.deepEqual(Object.keys(W.DELVES).sort(), W.ZONES.filter((Z) => Z.boss).map((Z) => Z.id).sort());
+  for (const id in W.DELVES) {
+    const D = W.mapOf("d-" + id), a = start(), down = L.portals.find((q) => q.to === "d-" + id);
+    assert.equal(D.spawns.filter((q) => q.type === W.DELVES[id].boss).length, 1, id); assert.ok(D.spawns.length > 25, id);
+    assert.ok(D.things.some((q) => q.id === "deep-" + id && q.loot.gear[0] === "d-" + id), id);
+    W.enter(a, "world", down.x, down.y); const go = () => { a.gate = false; W.step(a, S.NO_INPUT); };
+    go(); assert.equal(a.map.id, "d-" + id); const up = D.portals[0]; Object.assign(a.s.players[0], { x: up.x, y: up.y });
+    go(); assert.equal(a.map.id, "world"); assert.ok(Math.hypot(a.s.players[0].x - down.x, a.s.players[0].y - down.y) < 2, id);
+  }
+});
+
+test("three cities and the towns are joined by roads, and are safe", () => {
+  const L = W.mapOf("world"), can = reach({ w: L.w, h: L.h, solid: L.kind.map((k, i) => (k || !(L.road[i] || L.ground[i] === W.GROUND.COBBLE) ? 1 : 0)) }, 180, 356), cities = L.places.filter((q) => q[6] === "city"), towns = L.places.filter((q) => q[6] === "town");
+  assert.equal(cities.length, 3); assert.equal(towns.length, 9);
+  for (const [n, x0, y0, x1, y1] of [...cities, ...towns]) {
+    let ok = false; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) ok = ok || can(x, y); assert.ok(ok, `no road to ${n}`);
+    assert.ok(L.things.some((t) => t.type === "waystone" && t.x > x0 && t.x < x1 && t.y > y0 && t.y < y1), n); assert.ok(W.isSafe(L, (x0 + x1) / 2, (y0 + y1) / 2));
+    assert.ok(!L.spawns.some((s) => s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1), n);
+  }
+});
+
+test("gear of one people works together from two and four pieces on", () => {
+  const I = S.Items, it = (base) => ({ base, level: 1, q: 0, s: {}, m: {}, race: "elf" }), R = I.RACES.elf;
+  assert.deepEqual(I.sums({ a: it("hood") }), {}); assert.deepEqual(I.sums({ a: it("hood"), b: it("boots") }), R.two);
+  assert.deepEqual(I.sums({ a: it("hood"), b: it("boots"), c: it("ring"), d: it("dagger") }), { ...R.two, ...R.four });
+  const r = seeded(3); for (const k in I.RACES) for (const b of I.RACES[k].bases) { const g = W.makeGear(b, 20, 1, r, k); assert.ok(g.race === k && W.itemName(g).includes(I.RACES[k].name.toLowerCase()) || W.itemName(g).includes(I.RACES[k].name), W.itemName(g)); }
+  for (const T of Object.values(W.MONSTERS)) assert.ok(!T.race || I.RACES[T.race]);
 });
 
 test("a creature set at another level changes with it", () => {
@@ -72,9 +105,9 @@ test("a creature set at another level changes with it", () => {
 });
 
 test("older saves start in front of the house, and nobody is left inside a rock", () => {
-  for (const v of [1, 2]) {
-    const H = W.readSave(JSON.parse(JSON.stringify(Object.assign(W.newHero(), { v, map: "world", x: 40, y: 34, seen: "111", opened: { camp: 1 } }))));
-    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [5, ...W.DOOR, "", 1]);
+  for (const v of [1, 2, 5]) {
+    const H = W.readSave(JSON.parse(JSON.stringify(Object.assign(W.newHero(), { v, map: "world", x: 40, y: 34, seen: "111", opened: { camp: 1, "boss-ash": 1 }, ways: { town: 1, ash: 1 } }))));
+    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened, H.ways], [6, ...W.DOOR, "", { camp: 1 }, { town: 1 }]);
   }
   const a = start(); W.enter(a, "world", 190, 96.5); const L = a.map;
   for (const [x, y] of [[10, 300], [180, 100], [222, 150], [1, 1], [399, 319]]) { W.enter(a, "world", x, y); const p = a.s.players[0]; assert.equal(L.solid[Math.floor(p.y) * L.w + Math.floor(p.x)], 0); }
@@ -91,7 +124,7 @@ test("dragging swaps, refuses what does not fit and never leaves you without a w
 
 test("modifiers work in a fight", () => {
   const blow = (m, res) => {
-    const a = start(); a.H.gear.ring = { base: "ring", level: 1, q: 1, s: {}, m }; W.enter(a, "world", 191, 170);
+    const a = start(); a.H.gear.ring = { base: "ring", level: 1, q: 1, s: {}, m }; W.enter(a, "world", 181, 360);
     const P = a.s.players[0], q = S.player(P.x + 1.2, -1, -1); q.y = P.y; q.hp = q.kit.hp = 500; if (res) q.perks = { ...S.Items.effects({}, { ...q.kit }), res: [0, 0, res, 0, 0] };
     a.s.players = [P, q]; P.fx = 1; P.fy = 0; P.hp = 30;
     for (let f = 0; f < 60; f++) S.step(a.s, [{ ...S.NO_INPUT, ax: 1, heavy: f === 0 }, S.NO_INPUT]);
@@ -139,7 +172,7 @@ test("every kind of gear rolls modifiers with a readable line", () => {
   const I = S.Items, r = seeded(11), met = new Set();
   for (const b in I.GEAR) for (let k = 0; k < 150; k++) { const it = W.makeGear(b, 1 + (k % 40), k % 4, r); for (const id in it.m) { met.add(id); assert.ok(it.m[id] > 0); } assert.ok(!/#|undefined|NaN/.test(I.modLines(it).join() + W.itemName(it))); }
   assert.equal(met.size, Object.keys(I.MODS).length);
-  for (const u in I.UNIQUES) assert.ok(I.modLines(I.makeUnique(u)).length === 5 && W.ZONES.some((Z) => Z.id === u));
+  for (const u in I.UNIQUES) assert.ok(I.modLines(I.makeUnique(u)).length === 5 && W.ZONES.some((Z) => Z.id === u.replace("d-", "")));
 });
 
 test("an adventurer starts below a duel fighter and can end about five times as strong", () => {
@@ -180,7 +213,7 @@ test("runes in the bag and chest of an older save move to the pouch", () => {
   const old = { ...H, v: 3, runes: [[W.makeRune(0, 1), ...row.slice(1)], [W.makeRune(1, 1), null, W.makeRune(1, 3), null], [W.makeRune(2, 1), ...row.slice(1)], [null, W.makeRune(3, 2), null, null]] };
   delete old.pouch; old.bag[3] = W.makeRune(3, 4, 2, "swift"); old.store[9] = W.makeRune(0, 2); old.bag[1] = W.makeGear("axe", 5, 1, seeded(3));
   const now = W.readSave(JSON.parse(JSON.stringify(old)));
-  assert.equal(now.v, 5); assert.deepEqual(now.pouch.filter(Boolean).map((r) => r.rune), [[3, 4], [0, 2]]);
+  assert.equal(now.v, 6); assert.deepEqual(now.pouch.filter(Boolean).map((r) => r.rune), [[3, 4], [0, 2]]);
   assert.equal(now.bag.filter(Boolean).length, 1); assert.equal(now.runes[1][2].rune[1], 3);
 });
 

@@ -17,7 +17,13 @@
     moor: { dirt: ["#6f6350", "#7f725c", "#8d8068"], tree: "bare", rock: COLD, stone: STONE, top: ["#737a64", "#7f866d"] }, spider: { dirt: ["#5a4a38", "#685642", "#76634c"], tree: "pine", rock: COLD, top: ["#46553a", "#516141"] }, swamp: { dirt: ["#4c4231", "#594d38", "#665842"], tree: "bog", wet: WET.bog, rock: CRAG, top: ["#5b5d3a", "#676942"] }, elf: { dirt: ["#8a7350", "#9a825c", "#a99069"], tree: "gold", rock: CRAG, top: ["#94994c", "#a2a656"], stone: ["#77746a", "#a5a294", "#c9c6b6", "#dedccd", "#efeee2"] },
     desert: { tree: "cactus", rock: MESA, stone: SANDY }, ash: { dirt: ["#4a3c3c", "#574745", "#64524e"], tree: "burnt", rock: BURNT, wet: WET.lava },
   };
-  const PLAIN = {}, lookAt = (L, i) => (L.zone && LOOK[L.zones[L.zone[i]].id]) || PLAIN;
+  Object.assign(LOOK, { // the open country, and the domains that came later
+    wolfswood: { dirt: LOOK.spider.dirt, tree: "pine", rock: CRAG, top: ["#46553a", "#516141"] }, shore: { rock: COLD, top: ["#6f8a48", "#7d9852"] }, downs: { rock: RUST, top: ["#94994c", "#a2a656"] }, march: LOOK.heart, dale: { rock: COLD, top: ["#6f8a48", "#7d9852"] }, meadows: LOOK.heart, lakes: LOOK.heart,
+    fells: { dirt: LOOK.moor.dirt, tree: "pine", rock: COLD, top: LOOK.moor.top }, pines: { dirt: LOOK.spider.dirt, tree: "pine", rock: CRAG, top: ["#46553a", "#516141"] }, ironmoor: { dirt: LOOK.moor.dirt, tree: "bare", rock: COLD, top: LOOK.moor.top }, amber: { rock: MESA, top: ["#94994c", "#a2a656"] },
+    thornwild: { dirt: LOOK.swamp.dirt, tree: "bog", rock: CRAG, top: ["#46553a", "#516141"] }, cinder: { tree: "dead", rock: RUST }, crow: { dirt: LOOK.spider.dirt, tree: "pine", rock: CRAG, top: ["#46553a", "#516141"] },
+    dwarf: { dirt: LOOK.moor.dirt, tree: "pine", rock: COLD, top: LOOK.moor.top, stone: ["#33363f", "#4a4f5b", "#656c7a", "#7f8794", "#a4abb4"], wet: WET.blue },
+  });
+  const PLAIN = {}, lookAt = (L, i) => (L.look ? LOOK[L.look] : L.zone && LOOK[L.zones[L.zone[i]].id]) || PLAIN;
   // Dark to light, and how the small growth on it is coloured (none where nothing grows).
   const GROUNDS = {
     [G.GRASS]: { C: GRASS, grow: ["#567f35", "#b4d46c"] }, [G.SAND]: { C: ["#c4a066", "#d2b079", "#dcbd88", "#e6cb9a"] }, [G.MUD]: { C: ["#4e5033", "#5b5d3a", "#676942", "#76774c"], grow: ["#3d4a28", "#98a05f"] },
@@ -89,7 +95,7 @@
       const x = X + i, y = Y + j;
       if (!inside(L, x, y)) return DEEP;
       const zx = clampTile((x + bend(x + 90, y) * 5 + (hash(x, y + 7) - 0.5) * 14) / PPU, L.w), zy = clampTile((y + bend(y + 40, x) * 5 + (hash(x + 7, y) - 0.5) * 14) / PPU, L.h); // one land runs over into the next
-      const Z = L.zone ? lookAt(L, zy * L.w + zx) : PLAIN, S = Z.stone || STONE;
+      const Z = L.zone || L.look ? lookAt(L, zy * L.w + zx) : PLAIN, S = Z.stone || STONE;
       const n = noise(x / 34 + 50, y / 34) * 0.7 + noise(x / 9, y / 9 + 80) * 0.3, speck = hash(x, y);
       if (built(x, y)) {
         const wall = kindAt(L, x, y) === K.WALL, high = room || wall ? 22 : 11;
@@ -137,7 +143,7 @@
       }
       const u = Math.floor((x + bend(x, y) * 1.1) / PPU), v = Math.floor((y + bend(y + 300, x) * 1.1) / PPU);
       const g = u >= 0 && v >= 0 && u < L.w && v < L.h ? L.ground[v * L.w + u] : 0;
-      if (cave) return speck < 0.03 ? FLOOR[0] : FLOOR[Math.max(0, Math.min(3, Math.floor(n * 4.6 - 0.4)))];
+      if (cave && g === G.CAVE) return speck < 0.03 ? FLOOR[0] : FLOOR[Math.max(0, Math.min(3, Math.floor(n * 4.6 - 0.4)))];
       if (room) { const row = Math.floor(y / 8), k = Math.floor((x + (row % 3) * 21) / 40); return y % 8 === 0 || (x + (row % 3) * 21) % 40 === 0 ? PLANK[0] : PLANK[1 + Math.floor(hash(k, row) * 2.9)]; }
       if (g === G.COBBLE && S !== STONE && S !== SANDY) { const row = Math.floor(y / 8), xx = x + (row % 2) * 7, k = hash(Math.floor(xx / 14), row); return y % 8 === 0 || xx % 14 === 0 ? S[1] : speck < 0.05 ? S[1] : k < 0.3 ? S[2] : k < 0.9 ? S[3] : S[4]; }
       if (g === G.COBBLE && S === SANDY) { const row = Math.floor(y / 12), xx = x + (row % 2) * 9; return y % 12 === 0 || xx % 18 === 0 ? "#84683f" : speck < 0.05 ? "#a08250" : ["#ad8d58", "#b5955f", "#be9e68"][Math.floor(hash(Math.floor(xx / 18), row) * 3)]; }
@@ -233,7 +239,7 @@
   const BARK = ["#3d2a20", "#5e402b", "#7f5a3a", "#a27a50"], BONE = ["#8d8068", "#b5a88a", "#d6cbab", "#efe7cc"], IRON = ["#2e2c35", "#4b4a57", "#6f7080", "#9a9caa"], PALE = ["#8f8c80", "#b6b3a4", "#d5d2c3", "#ecebdf"];
   const FLAT = new Set(["bones", "web", "mushrooms", "furs"]);
   // How wide and how tall the big ones are: you see through them when you stand behind them.
-  const HIGH = { tower: [1.2, 4.5], windmill: [2, 5.5], treehouse: [2.4, 5.5], greattree: [3.6, 7.5], stilts: [1.8, 3], hut: [1.8, 2.8], barrow: [2.6, 2.6], crypt: [1.7, 2.6], throne: [1.4, 2.6], orcgate: [2, 4], idol: [1.2, 3], ribs: [2.4, 2.4], furnace: [1.2, 3] };
+  const HIGH = { tentbig: [1.8, 2.4], delve: [1.6, 2.4], tower: [1.2, 4.5], windmill: [2, 5.5], treehouse: [2.4, 5.5], greattree: [3.6, 7.5], stilts: [1.8, 3], hut: [1.8, 2.8], barrow: [2.6, 2.6], crypt: [1.7, 2.6], throne: [1.4, 2.6], orcgate: [2, 4], idol: [1.2, 3], ribs: [2.4, 2.4], furnace: [1.2, 3] };
   const post = (p, x, y, w, h, C) => { p.rect(x, y - h, w, h, C[1]); p.rect(x, y - h, Math.max(1, w >> 2), h, C[2]); p.rect(x + w - 1, y - h, 1, h, C[0]); };
   const skull = (p, x, y, r) => { p.ellipse(x, y, r, r * 0.9, lit(BONE)); p.rect(x - r + 1, y, 2, 2, INK); p.rect(x + r - 3, y, 2, 2, INK); };
   const rail = (e, s, w, n) => sprite(`rail${+e}${+s}${+w}${+n}`, 20, 34, (p) => {
@@ -298,6 +304,11 @@
     boat: () => sprite("boat", 64, 32, (p) => { p.each((x, y) => { const w = 26 - Math.max(0, y + 4) * 1.4; return y < -8 || y > 7 || Math.abs(x) > w - (y < -4 ? (-4 - y) * 2.4 : 0) ? null : y < -1 && Math.abs(x) < w - 4 ? (y < -5 ? BARK[0] : BARK[1]) : y % 4 === 0 ? BARK[1] : BARK[2]; }); p.rect(-10, -5, 4, 6, BARK[3]); p.rect(8, -5, 4, 6, BARK[3]); p.line(-18, -10, 16, 2, "#c9a270", 1); p.outline(INK); }, 32, 18),
     lamp: () => sprite("lamp", 20, 46, (p) => { post(p, -1, 7, 3, 30, IRON); p.rect(-3, 5, 7, 2, IRON[1]); p.rect(-4, -34, 9, 11, IRON[1]); p.rect(-2, -32, 5, 7, "#ffe08a"); p.rect(-1, -31, 2, 4, "#fff8dc"); p.each((x, y) => (y > -39 && y < -33 && Math.abs(x) < y + 40 ? IRON[2] : null)); p.outline(INK); }, 10, 38),
     bench: () => sprite("bench", 34, 20, (p) => { p.rect(-12, 0, 3, 6, BARK[1]); p.rect(9, 0, 3, 6, BARK[1]); p.rect(-14, -3, 28, 4, BARK[3]); p.rect(-14, 0, 28, 1, BARK[1]); p.outline(INK); }, 17, 11),
+  });
+  Object.assign(PROPS, {
+    tentbig: (Z, k) => sprite("tentbig" + (k & 1), 64, 56, (p) => { const A = k & 1 ? ["#4a3a2a", "#6b563c", "#8c7350", "#ab9068"] : ["#472822", "#6b3b30", "#8a5040", "#a86c56"]; p.each((x, y) => { const j = (y + 32) / 38, w = j * 25; return j < 0 || j > 1 || Math.abs(x) > w ? null : Math.abs(x) < j * j * 8 && y > -14 ? "#1d161a" : A[Math.max(0, Math.min(3, (x < -w * 0.45 ? 3 : x < 0 ? 2 : x > w * 0.6 ? 0 : 1) - (hash(x >> 2, y >> 1) < 0.12 ? 1 : 0)))]; }); p.line(-2, -31, 5, -39, BARK[2], 2); p.line(2, -31, -5, -39, BARK[1], 2); for (const s of [-1, 1]) p.line(s * 24, 5, s * 29, 8, "#c9b48c", 1); p.outline(INK); }, 32, 44),
+    // the way down: a stone arch over steps into the dark
+    delve: (Z) => sprite("delve" + (Z.stone || STONE)[2], 64, 58, (p) => { const S = Z.stone || STONE; p.each((x, y) => { const out = y > -20 ? Math.abs(x) < 22 : Math.hypot(x, (y + 20) * 1.1) < 22, inn = y > -18 ? Math.abs(x) < 13 : Math.hypot(x, y + 18) < 13; if (y > 10 || !out) return null; if (inn) { const s = Math.floor((y + 16) / 5); return y < -16 ? "#0f0a10" : (y + 16) % 5 < 2 ? S[Math.max(0, s - 3)] || S[0] : ["#0f0a10", "#17121a", "#221b25", "#2f2733", "#3d3440", "#4a404b"][Math.min(5, s)]; } return y % 7 === 0 || (x + (Math.floor(y / 7) & 1) * 5 + 40) % 11 === 0 ? S[0] : S[x < -16 ? 4 : x > 17 ? 1 : 3 - (hash(x >> 2, y >> 2) < 0.25 ? 1 : 0)]; }); skull(p, 0, -36, 4); for (const s of [-1, 1]) { p.rect(s * 18 - 2, -24, 4, 6, "#4a2f26"); p.rect(s * 18 - 1, -29, 3, 5, "#ffd257"); p.set(s * 18, -30, "#f0692a"); } p.outline(INK); }, 32, 46),
   });
   const box = (key, gold, open) => sprite("chest" + key + open, 28, 28, (p) => {
     const a = gold ? "#a86f3f" : "#8f5a35", b = gold ? "#ffd257" : "#c3cad4";
@@ -395,7 +406,7 @@
     const near = (q, m) => q.x > x0 - m && q.x < x1 + m && q.y > y0 - m && q.y < y1 + m;
     for (const q of L.houses) if (q.x < x1 + 2 && q.x + q.w > x0 - 2 && q.y < y1 + 5 && q.y + q.h > y0 - 1) see(q.x + q.w / 2, q.y + q.h, (u, v) => { const hide = h.x > q.x && h.x < q.x + q.w && h.y < q.y + 0.2 && h.y > q.y - 2; put(house(q), u, v, hide ? 0.55 : 1); });
     for (const q of L.props) if (near(q, 6)) {
-      const Z = L.zone ? lookAt(L, Math.floor(q.y) * L.w + Math.floor(q.x)) : PLAIN, high = HIGH[q.type], hide = high && Math.abs(q.x - h.x) < high[0] && h.y < q.y - 0.2 && h.y > q.y - high[1];
+      const Z = L.zone || L.look ? lookAt(L, Math.floor(q.y) * L.w + Math.floor(q.x)) : PLAIN, high = HIGH[q.type], hide = high && Math.abs(q.x - h.x) < high[0] && h.y < q.y - 0.2 && h.y > q.y - high[1];
       see(q.x, FLAT.has(q.type) ? q.y - 9 : q.y + 0.2, (u) => put(PROPS[q.type](Z, 1 + Math.floor(hash(q.x * 2, q.y * 2) * 3.99)), u, q.y, hide ? 0.45 : 1));
       if (q.type === "fire") see(q.x, q.y + 0.3, (u) => put(Art.flame(calm ? 0 : (frame >> 3) % 4), u, q.y, 1));
     }
