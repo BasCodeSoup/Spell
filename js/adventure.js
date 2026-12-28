@@ -57,10 +57,11 @@
   let land = null; // the province from above, one pixel for each tile
   function drawLand(L) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), K = W.KIND, I = g.createImageData((c.width = L.w), (c.height = L.h));
-    const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262" }, T = { spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
-    const O = { [K.ROCK]: "8a7560", [K.HOUSE]: "9a3a35", [K.FENCE]: "6f4427", [K.PROP]: "5a4a40", [K.WALL]: "77757f", [K.RUIN]: "77757f" };
+    const G = { 0: "8fae5c", 1: "c08a50", 2: "c4bca8", 3: "a8713f", 5: "dcbd88", 6: "676942", 7: "564a4f", 8: "8b9277", 9: "5d6d48", 10: "afb262", 4: "54433f", 11: "7c5638", 12: "d8b95c", 13: "c9c2b0", 14: "aa7357", 15: "7c9f4c" }, T = { spider: "33513a", elf: "8f7a34", swamp: "434f2a", moor: "5f625a", desert: "7f8f4c", ash: "2e252c" };
+    const HILL = { heart: ["7a7166", "8f8678", "a39a8b"], fields: ["754337", "8a5042", "a0654f"], desert: ["a5834f", "b7955c", "c9aa72"], ash: ["382d38", "443843", "524450"] }, COLD = ["6a6e70", "85898a", "c3c8c6"];
+    const O = { [K.RAIL]: "6f4a2c", [K.HOUSE]: "9a3a35", [K.FENCE]: "6f4427", [K.PROP]: "5a4a40", [K.WALL]: "77757f", [K.RUIN]: "77757f" };
     for (let i = 0; i < L.kind.length; i++) {
-      const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(Spell.Pixels.muted("#" + h).slice(1), 16);
+      const k = L.kind[i], z = L.zones[L.zone[i]].id, h = k === K.TREE ? T[z] || "4a7038" : k === K.WATER ? (z === "ash" ? "d8602a" : z === "swamp" ? "465c50" : "4a78bd") : k === K.ROCK || k === K.PEAK || k === K.CROWN ? (HILL[z] || COLD)[k === K.ROCK ? 0 : k === K.PEAK ? 1 : 2] : k ? O[k] : G[L.ground[i]] || G[0], n = parseInt(Spell.Pixels.muted("#" + h).slice(1), 16);
       I.data.set([n >> 16, (n >> 8) & 255, n & 255, 255], i * 4);
     }
     g.putImageData(I, 0, 0);
@@ -78,14 +79,14 @@
     const mark = (x, y, r, col) => { g.fillStyle = "#2b2233"; g.fillRect(x * k - r - 2, y * k - r - 2, r * 2 + 4, r * 2 + 4); g.fillStyle = col; g.fillRect(x * k - r, y * k - r, r * 2, r * 2); };
     const found = L.zones.filter((Z, i) => { let n = 0; for (let y = 4; y < L.h && n < 4; y += C) for (let x = 4; x < L.w; x += C) if (L.zone[y * L.w + x] === i && seen(x, y)) n++; return n > 3; });
     for (const Z of found) { text(Z.name, Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k, "#fff6dc", 28); text(levels(Z), Z.at[0] * k, (Z.at[1] - (Z.id === "heart" ? 42 : 0)) * k + 22, "#ffd98a", 21); }
-    for (const [n, x0, y0, x1, y1, boss] of L.places) { const x = (x0 + x1) / 2, y = (y0 + y1) / 2; if (!seen(x, y)) continue; if (boss || n === "Town") text(n, x * k, (y - 9) * k, boss ? "#ffb38a" : "#fff6dc", 20); mark(x, y, boss ? 5 : 3, n === "Town" ? "#fff6dc" : "#dc4540"); }
+    for (const [n, x0, y0, x1, y1, boss] of L.places) { const x = (x0 + x1) / 2, y = (y0 + y1) / 2; if (!seen(x, y)) continue; if (boss || n === "Lindenford") text(n, x * k, (y - 9) * k, boss ? "#ffb38a" : "#fff6dc", 20); mark(x, y, boss ? 5 : 3, n === "Lindenford" ? "#fff6dc" : "#dc4540"); }
     const stones = L.things.filter((t) => t.type === "waystone" && H.ways[t.id]);
     for (const t of stones) mark(t.x, t.y, 5, "#9adcff");
     const door = a.map.id === "world" ? p : L.portals.find((q) => q.to === a.map.id) || p;
     mark(door.x, door.y, 6, "#ffd257"); text("You", door.x * k, door.y * k + 26, "#ffd257", 21);
     $("atlas-note").textContent = at ? "Where do you want to go?" : "Blue marks are waystones you have touched. Touch any of them to travel to another.";
     const box = $("ways"); box.innerHTML = "";
-    if (at) for (const t of stones) { const Z = L.zones.find((q) => q.id === t.id), b = document.createElement("button"), here = Math.hypot(t.x - p.x, t.y - p.y) < 3; b.textContent = Z ? Z.name : "Town"; b.dataset.way = t.id; b.disabled = here; box.append(b); }
+    if (at) for (const t of stones) { const Z = L.zones.find((q) => q.id === t.id), b = document.createElement("button"), here = Math.hypot(t.x - p.x, t.y - p.y) < 3; b.textContent = Z ? Z.name : "Lindenford"; b.dataset.way = t.id; b.disabled = here; box.append(b); }
     Spell.Host.show("map");
     (box.querySelector("button:not(:disabled)") || $("closeatlas")).focus();
   }

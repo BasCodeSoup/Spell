@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import "../js/sim.js";
 import "../js/items.js";
 import "../js/world.js";
+import "../js/places.js";
 import "../js/province.js";
 const S = globalThis.Spell, W = S.World;
 const seeded = (n) => () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
@@ -17,7 +18,7 @@ function reach(L, x, y) {
 }
 
 test("everything on every map can be reached, and nobody walks off it", () => {
-  for (const [id, x, y] of [["home", 6, 5], ["world", W.HX + 13, W.HY + 32.6], ["cave", 8.5, 37]]) {
+  for (const [id, x, y] of [["home", 6, 5], ["world", ...W.DOOR], ["cave", 8.5, 37]]) {
     const L = W.mapOf(id), can = reach(L, x, y);
     for (let i = 0; i < L.w; i++) assert.ok(!can(i, 0) && !can(i, L.h - 1), id);
     for (let j = 0; j < L.h; j++) assert.ok(!can(0, j) && !can(L.w - 1, j), id);
@@ -27,23 +28,54 @@ test("everything on every map can be reached, and nobody walks off it", () => {
   }
 });
 
-test("the province holds every zone, its boss, a waystone and few creatures outside camps", () => {
-  const L = W.mapOf("world"), near = (q, d) => L.places.some(([, a, b, c, e]) => q.x > a - d && q.y > b - d && q.x < c + d && q.y < e + d);
+test("the province holds every zone, its ruler, a waystone, and all runes", () => {
+  const L = W.mapOf("world");
   for (const Z of W.ZONES) if (Z.boss) {
-    assert.ok(L.spawns.some((q) => q.type === Z.boss), Z.boss);
+    assert.equal(L.spawns.filter((q) => q.type === Z.boss).length, 1, Z.boss);
     assert.ok(L.things.some((q) => q.type === "waystone" && q.id === Z.id), Z.id);
     assert.ok(L.things.some((q) => q.id === "boss-" + Z.id), Z.id);
   }
-  const out = L.spawns.filter((q) => !near(q, 1)).length;
-  assert.ok(out < L.spawns.length * 0.45, `${out} of ${L.spawns.length} roam outside`);
+  assert.equal(new Set(L.things.filter((t) => t.id).map((t) => t.type + t.id)).size, L.things.filter((t) => t.id).length);
   const all = new Set([...W.FOUND, ...L.things.flatMap((t) => (t.loot ? t.loot.runes : []))].map(String));
   assert.equal(all.size, 12);
 });
 
-test("a save from the first version lands on the same spot", () => {
-  const old = Object.assign(W.newHero(), { v: 1, map: "world", x: 40, y: 34 }); delete old.ways; delete old.seen;
-  const H = W.readSave(JSON.parse(JSON.stringify(old)));
-  assert.deepEqual([H.v, H.x, H.y, H.ways.town], [2, 40 + W.HX, 34 + W.HY, 1]);
+// Steps from your door to every tile; `shut` closes tiles.
+function steps(L, shut) {
+  const d = new Int32Array(L.w * L.h).fill(-1), line = [Math.floor(W.DOOR[1]) * L.w + Math.floor(W.DOOR[0])];
+  d[line[0]] = 0;
+  for (const i of line) for (const j of [i - 1, i + 1, i - L.w, i + L.w]) if (d[j] < 0 && !L.solid[j] && !(shut && shut(j % L.w, Math.floor(j / L.w)))) { d[j] = d[i] + 1; line.push(j); }
+  return (q) => { let best = Infinity; for (let y = -4; y < 5; y++) for (let x = -4; x < 5; x++) { const v = d[(q.at[1] + y) * L.w + q.at[0] + x]; if (v >= 0) best = Math.min(best, v); } return best; };
+}
+test("deeper in a domain is further from home and holds stronger creatures", () => {
+  const L = W.mapOf("world"), far = steps(L);
+  for (const Z of W.ZONES) if (Z.boss) {
+    const R = W.PLACES.DOMAINS[Z.id].rooms, near = (q) => L.spawns.filter((s) => s.level && Math.abs(s.x - q.at[0]) < q.r[0] && Math.abs(s.y - q.at[1]) < q.r[1]);
+    const seat = R[R.length - 1], gate = R[0]; assert.deepEqual([gate.d, seat.d], [0, 1]);
+    for (const q of R) if (q !== seat) assert.ok(far(q) < far(seat), `${q.n} lies beyond ${seat.n}`);
+    assert.ok(Math.max(...near(gate).map((s) => s.level)) < Math.min(...near(seat).map((s) => s.level)), Z.id);
+  }
+});
+
+test("the orc stronghold is entered by its gates only", () => {
+  const L = W.mapOf("world"), F = W.PLACES.DOMAINS.fields.rooms, shut = (y, x0, x1) => { const f = steps(L, (x, v) => v === y && x >= x0 && x <= x1); return F.map((q) => f(q) < Infinity); };
+  assert.deepEqual(shut(272, 62, 74), [true, true, true, true, false, false, false, false, false]);
+  assert.deepEqual(shut(227, 40, 54), [true, true, true, true, true, true, true, true, false]);
+});
+
+test("a creature set at another level changes with it", () => {
+  const a = start(); W.enter(a, "world", ...W.DOOR);
+  const at = (type) => a.mobs.map((m, i) => m && m.type === type && [m.T.level, a.s.players[i].kit.hp, m.T.xp]).filter(Boolean).sort((x, y) => x[0] - y[0]);
+  const g = at("ghoul"), lo = g[0], hi = g[g.length - 1]; assert.ok(hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]);
+});
+
+test("older saves start in front of the house, and nobody is left inside a rock", () => {
+  for (const v of [1, 2]) {
+    const H = W.readSave(JSON.parse(JSON.stringify(Object.assign(W.newHero(), { v, map: "world", x: 40, y: 34, seen: "111", opened: { camp: 1 } }))));
+    assert.deepEqual([H.v, H.x, H.y, H.seen, H.opened.camp], [3, ...W.DOOR, "", 1]);
+  }
+  const a = start(); W.enter(a, "world", 190, 96.5); const L = a.map;
+  for (const [x, y] of [[10, 300], [180, 100], [222, 150], [1, 1], [399, 319]]) { W.enter(a, "world", x, y); const p = a.s.players[0]; assert.equal(L.solid[Math.floor(p.y) * L.w + Math.floor(p.x)], 0); }
 });
 
 test("dragging swaps, refuses what does not fit and never leaves you without a weapon", () => {
@@ -56,7 +88,7 @@ test("dragging swaps, refuses what does not fit and never leaves you without a w
 
 test("modifiers work in a fight", () => {
   const blow = (m, res) => {
-    const a = start(); a.H.gear.ring = { base: "ring", level: 1, q: 1, s: {}, m }; W.enter(a, "world", W.HX + 54.5, W.HY + 34);
+    const a = start(); a.H.gear.ring = { base: "ring", level: 1, q: 1, s: {}, m }; W.enter(a, "world", 191, 170);
     const P = a.s.players[0], q = S.player(P.x + 1.2, -1, -1); q.y = P.y; q.hp = q.kit.hp = 500; if (res) q.perks = { ...S.Items.effects({}, { ...q.kit }), res: [0, 0, res, 0, 0] };
     a.s.players = [P, q]; P.fx = 1; P.fy = 0; P.hp = 30;
     for (let f = 0; f < 60; f++) S.step(a.s, [{ ...S.NO_INPUT, ax: 1, heavy: f === 0 }, S.NO_INPUT]);

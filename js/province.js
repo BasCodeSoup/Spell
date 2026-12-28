@@ -1,8 +1,10 @@
-// The province: a land of zones, each held by its own creatures. All of it is made from the tables
-// below by fixed random numbers, so it is the same for everyone and nothing is placed by hand.
+// The province: its creatures, its zones, and the making of the land. A valley with a town lies in the
+// middle, mountains close it in, and every pass leads into the domain of other creatures. Where
+// everything is, is written in places.js; small variations come from fixed random numbers, so the
+// land is the same for everyone.
 (function (root) {
-  const Spell = root.Spell, W = Spell.World, { Land, MAPS, MONSTERS, HX, HY, curve, noise, hash } = W;
-  const { TREE, ROCK, FENCE, WATER, PROP, RUIN } = W.KIND, { GRASS, DIRT, COBBLE, WOOD, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW } = W.GROUND;
+  const Spell = root.Spell, W = Spell.World, { Land, MAPS, MONSTERS, curve, noise, hash, PLACES } = W;
+  const { TREE, ROCK, WATER, WALL, PEAK, CROWN } = W.KIND, { GRASS, DIRT, SAND, MUD, ASH, MOOR, NEEDLES, MEADOW, RED, CAVE, WOOD, STAIRS } = W.GROUND;
   const WIDE = 400, HIGH = 320;
 
   // ---- creatures ----
@@ -50,154 +52,168 @@
   for (const id in RES) MONSTERS[id].res = [0].concat(RES[id]);
 
   // ---- zones ----
-  // at: about where the middle lies; wood: how much grows there; wild: who roams alone;
-  // camp: who lives in its camps; sites: how many; build: what a camp looks like; rune: held by the boss.
+  // at: the middle; level: at the border and at the ruler's seat; rune: held by the ruler.
   const ZONES = [
-    { id: "heart", name: "The Wilds", at: [198, 160], ground: GRASS, wood: 0.47, wild: ["skeleton"], level: null },
-    { id: "moor", name: "The Pale Moor", at: [78, 128], ground: MOOR, wood: 0.34, wild: ["ghoul", "skeleton"], camp: ["ghoul", "ghoul", "guard", "ghoul"], boss: "lich", sites: 5, build: "graves", site: "Barrow", level: [6, 12], rune: [0, 3] },
-    { id: "fields", name: "The Red Fields", at: [84, 240], ground: GRASS, wood: 0.27, wild: ["orc"], camp: ["orcguard", "orc", "orcguard", "shaman", "orc"], boss: "warlord", sites: 5, build: "stronghold", site: "Orc stronghold", level: [9, 15], rune: [1, 4] },
-    { id: "spider", name: "Hushwood", at: [208, 56], ground: NEEDLES, wood: 0.53, wild: ["spider"], camp: ["spider", "spider", "spitter", "spider"], boss: "queen", sites: 5, build: "nest", site: "Spider nest", level: [13, 18], rune: [2, 3] },
-    { id: "swamp", name: "Trollmire", at: [322, 205], ground: MUD, wood: 0.4, wild: ["troll"], camp: ["troll", "hag", "troll"], boss: "trollking", sites: 5, build: "trolls", site: "Troll camp", level: [19, 24], rune: [3, 3] },
-    { id: "elf", name: "Goldenwood", at: [326, 78], ground: MEADOW, wood: 0.48, wild: ["elf"], camp: ["elf", "archer", "elf", "archer"], boss: "elflord", sites: 5, build: "outpost", site: "Elven outpost", level: [24, 28], rune: [2, 4] },
-    { id: "desert", name: "The Sunken Sands", at: [232, 272], ground: SAND, wood: 0.24, wild: ["minotaur"], camp: ["minotaur", "priest", "minotaur", "minotaur"], boss: "asterion", sites: 4, build: "temple", site: "Minotaur temple", level: [28, 33], rune: [0, 4] },
-    { id: "ash", name: "The Ashlands", at: [62, 40], ground: ASH, wood: 0.3, wild: ["imp"], camp: ["demon", "imp", "imp", "demon"], boss: "dragon", sites: 4, build: "pit", site: "Demon pit", level: [33, 40], rune: null },
+    { id: "heart", name: "Lindenford Vale", at: [200, 168], ground: GRASS, level: null },
+    { id: "moor", name: "The Pale Moor", at: [70, 128], ground: MOOR, boss: "lich", level: [6, 12], rune: [0, 3] },
+    { id: "fields", name: "The Red Canyon", at: [82, 246], ground: RED, boss: "warlord", level: [9, 15], rune: [1, 4] },
+    { id: "spider", name: "Hushwood", at: [196, 50], ground: NEEDLES, boss: "queen", level: [13, 18], rune: [2, 3] },
+    { id: "swamp", name: "Trollmire", at: [338, 164], ground: MUD, boss: "trollking", level: [19, 24], rune: [3, 3] },
+    { id: "elf", name: "Goldenwood", at: [332, 58], ground: MEADOW, boss: "elflord", level: [24, 28], rune: [2, 4] },
+    { id: "desert", name: "The Sunken Sands", at: [284, 278], ground: SAND, boss: "asterion", level: [28, 33], rune: [0, 4] },
+    { id: "ash", name: "The Ashlands", at: [68, 40], ground: ASH, boss: "dragon", level: [33, 40], rune: null },
   ];
+  for (const Z of ZONES) if (PLACES.DOMAINS[Z.id]) { const D = PLACES.DOMAINS[Z.id]; Z.wild = [D.wild]; Z.camp = D.who[D.who.length - 1][1]; }
 
-  const river = (y) => 133 + 9 * Math.sin(y / 31) + (noise(y / 9, 7) - 0.5) * 6;
-  // Which zone a tile belongs to: the nearest middle, with borders that wander.
+  // Which zone a tile belongs to and how near the border is. A tile goes with the nearest place.
+  const SPOTS = ZONES.flatMap((Z, z) => (z ? PLACES.DOMAINS[Z.id].rooms.map((q) => [z, q.at[0], q.at[1], Math.max(q.r[0], q.r[1])]) : []));
+  const inVale = (x, y) => ((x - 200) / 67) ** 2 + ((y - 168) / 55) ** 2 + (noise(x / 9 + 40, y / 9) - 0.5) * 0.22 + (noise(x / 24 + 11, y / 24 + 4) - 0.5) * 0.62;
   function zoneOf(x, y) {
-    const u = x + (noise(x / 22, y / 22 + 60) - 0.5) * 46, v = y + (noise(x / 22 + 90, y / 22) - 0.5) * 46;
-    if (x > HX - 2 && x < HX + 98 && y > HY - 2 && y < HY + 66) return 0;
-    let best = 1e9, at = 0;
-    ZONES.forEach((Z, i) => { const d = Math.hypot(u - Z.at[0], v - Z.at[1]) - (i ? 0 : 4); if (d < best) { best = d; at = i; } });
-    return at;
+    const u = x + (noise(x / 14, y / 14 + 60) - 0.5) * 12, v = y + (noise(x / 14 + 90, y / 14) - 0.5) * 12, near = new Array(ZONES.length).fill(1e9);
+    for (const [z, a, b, r] of SPOTS) near[z] = Math.min(near[z], Math.hypot(u - a, v - b) - r);
+    near[0] = (Math.sqrt(Math.max(0, inVale(x, y))) - 1) * 58;
+    let z = 0, second = 1e9;
+    for (let i = 1; i < near.length; i++) if (near[i] < near[z]) z = i;
+    for (let i = 0; i < near.length; i++) if (i !== z) second = Math.min(second, near[i]);
+    return [z, second - near[z]];
   }
-
-  // ---- camps ---- (drawn around 0, 0; gates are the directions roads come from)
-  function ring(L, r, kind, gates, squash) {
-    const n = Math.ceil(r * 9);
-    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; if (!gates.some((g) => Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))) < 2.1 / r)) L.set(Math.floor(Math.cos(a) * r), Math.floor(Math.sin(a) * r * (squash || 1)), kind); }
-  }
-  const BUILD = {
-    graves(L, g, big) { L.blob(0, 0, 11, 9, 0); ring(L, 10, RUIN, g.concat([0.9, 2.5, 4.2]), 0.8); for (const [x, y] of [[-5, -3], [-2, -5], [3, -4], [6, 0], [-6, 2], [4, 4], [-3, 4]]) L.prop("grave", x, y); if (big) L.prop("candles", 0, -3); },
-    stronghold(L, g, big) { L.blob(0, 0, big ? 15 : 13, big ? 14 : 12, 0); ring(L, big ? 13 : 11, FENCE, g, 0.9); for (const [x, y] of [[-6, -5], [5, -6], [-5, 6]]) { L.rect(x - 1, y - 1, 3, 2, PROP); L.prop("tent", x, y); } L.prop("fire", 0, 0); L.prop("crate", 7, 3); L.prop("barrel", 7, 4); L.prop("totem", -8, 0); },
-    nest(L, g, big) { L.blob(0, 0, 10, 9, 0); for (const [x, y] of [[-6, -4], [5, -5], [7, 2], [-7, 3], [-1, 6]]) L.prop("cocoon", x, y); for (const [x, y] of [[-3, -3], [3, 1], [-2, 3], [0, -6], [5, 5]]) L.props.push({ type: "web", x: L.ox + x + 0.5, y: L.oy + y + 0.5 }); },
-    trolls(L, g, big) { L.blob(0, 0, 11, 9, 0, DIRT); L.prop("fire", 0, 0); for (const [x, y] of [[-6, -4], [6, -4]]) { L.rect(x - 1, y - 1, 3, 2, PROP); L.prop("hut", x, y); } for (const [x, y] of [[4, 3], [-3, 4], [-7, 2]]) L.props.push({ type: "bones", x: L.ox + x + 0.5, y: L.oy + y + 0.5 }); L.prop("totem", 7, 2); },
-    outpost(L, g, big) { L.blob(0, 0, 13, 11, 0); L.house(-9, -8, 5, 4, "leaf"); L.house(4, -8, 5, 4, "leaf"); if (big) L.house(-3, -10, 6, 4, "leaf"); L.prop("lantern", -3, 0); L.prop("lantern", 3, 0); L.prop("lantern", 0, 6); },
-    temple(L, g, big) {
-      const w = big ? 13 : 11, h = big ? 10 : 8; L.rect(-w - 1, -h - 1, w * 2 + 3, h * 2 + 3, 0); L.rect(-w, -h, w * 2 + 1, h * 2 + 1, RUIN, COBBLE); L.rect(-w + 1, -h + 1, w * 2 - 1, h * 2 - 1, 0, COBBLE);
-      for (const a of g) for (let t = 0; t < 26; t++) for (const o of [-1, 0, 1]) { const x = Math.round(Math.cos(a) * t - Math.sin(a) * o), y = Math.round(Math.sin(a) * t + Math.cos(a) * o); if (Math.abs(x) <= w && Math.abs(y) <= h) L.set(x, y, 0); }
-      for (const x of [-7, -3, 3, 7]) for (const y of [-4, 4]) L.prop("column", x, y);
-      if (big) L.prop("idol", 0, -7);
-    },
-    pit(L, g, big) { L.blob(0, 0, big ? 16 : 12, big ? 13 : 10, 0); for (const [x, y] of [[-7, -5], [7, 5], [6, -6]]) L.blob(x, y, 2.4, 1.8, WATER); for (const [x, y] of [[-4, 5], [3, -4], [-8, 1]]) L.prop("spike", x, y); if (big) for (const [x, y] of [[-3, -6], [5, 1], [2, 6]]) L.props.push({ type: "bones", x: L.ox + x + 0.5, y: L.oy + y + 0.5 }); },
-  };
 
   function seeded(n) { return () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646; }
-
-  // Picks the places for camps in every zone, nearest to the town first; the last one is the boss's.
-  function sites(rnd) {
-    const all = [];
-    ZONES.forEach((Z, z) => {
-      if (!Z.sites) return;
-      const mine = [];
-      for (let far = 40; mine.length < Z.sites && far > 20; far -= 4) for (let k = 0; k < 500 && mine.length < Z.sites; k++) {
-        const x = Math.floor(28 + rnd() * (WIDE - 56)), y = Math.floor(26 + rnd() * (HIGH - 52));
-        if (Math.abs(x - river(y)) < 22 || (x > HX - 18 && x < HX + 114 && y > HY - 16 && y < HY + 80)) continue;
-        if (![[0, 0], [12, 0], [-12, 0], [0, 10], [0, -10]].every(([a, b]) => zoneOf(x + a, y + b) === z)) continue;
-        if (all.concat(mine).some((q) => Math.hypot(q.x - x, q.y - y) < far)) continue;
-        mine.push({ x, y, z, gates: [] });
-      }
-      mine.sort((a, b) => Math.hypot(a.x - 200, a.y - 160) - Math.hypot(b.x - 200, b.y - 160));
-      mine.forEach((q, i) => { q.n = i; q.boss = i === mine.length - 1; });
-      all.push(...mine);
-    });
-    return all;
-  }
-
-  // Roads join every camp to the nearest place already on a road, around the walls of the old corner.
-  const HUBS = [[58, 35], [20, 14], [3, 53], [95, 44], [95, 12]].map(([x, y]) => ({ x: x + HX, y: y + HY, gates: [] }));
-  const SHUT = [[2, 19, 36, 49], [70, 17, 98, 42], [42, 1, 71, 21], [54, 47, 95, 66]].map(([a, b, c, d]) => [a + HX, b + HY, c + HX, d + HY]);
-  function crosses(p, q) { for (let k = 0; k <= 60; k++) { const x = p.x + ((q.x - p.x) * k) / 60, y = p.y + ((q.y - p.y) * k) / 60; if (SHUT.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3])) return true; } return false; }
-  // The first camp of these zones has its own road from the old corner, so nobody has to cross a harder zone first.
-  const DIRECT = { moor: 2, spider: 4 };
-  function roads(L, all) {
-    const on = HUBS.slice(), left = all.slice(), first = Object.entries(DIRECT).map(([id, hub]) => [HUBS[hub], all.find((q) => ZONES[q.z].id === id)]);
-    while (left.length) {
-      let best = 1e9, pair = first.shift();
-      if (pair) best = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
-      else for (const q of left) for (const p of on) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < best && !crosses(p, q)) { best = d; pair = [p, q]; } }
-      if (!pair) throw Error("a camp has no road");
-      const [p, q] = pair, n = Math.max(3, Math.round(best / 9)), line = [];
-      for (let k = 0; k <= n; k++) { const t = k / n, bend = Math.sin(Math.PI * t) * (noise(k * 0.8 + p.x, q.y) - 0.5) * 9; line.push([p.x + (q.x - p.x) * t - ((q.y - p.y) / best) * bend, p.y + (q.y - p.y) * t + ((q.x - p.x) / best) * bend]); }
-      L.way(line, 1.35, DIRT);
-      const a = line[1], b = line[n - 1];
-      p.gates.push(Math.atan2(a[1] - p.y, a[0] - p.x)); q.gates.push(Math.atan2(b[1] - q.y, b[0] - q.x));
-      q.road = b;
-      on.push(q); left.splice(left.indexOf(q), 1);
+  // A line through the points, with bends of its own.
+  function winding(points, wild) {
+    const line = [points[0]];
+    for (let k = 1; k < points.length; k++) {
+      const [x0, y0] = points[k - 1], [x1, y1] = points[k], l = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(l / 7));
+      for (let i = 1; i <= n; i++) { const t = i / n, b = i === n ? 0 : (noise(x0 + i * 0.9, y1 + k * 5) - 0.5) * wild; line.push([x0 + (x1 - x0) * t - ((y1 - y0) / l) * b, y0 + (y1 - y0) * t + ((x1 - x0) / l) * b]); }
     }
+    return line;
   }
 
   MAPS.world = function () {
-    const L = new Land("world", "The Wilds", WIDE, HIGH, GRASS, 0), rnd = seeded(4711), heart = MAPS.heart;
-    L.zones = ZONES; L.zone = new Uint8Array(WIDE * HIGH);
+    const L = new Land("world", "Lindenford Vale", WIDE, HIGH, GRASS, 0), rnd = seeded(4711), side = [], { TOWN, DOMAINS } = PLACES;
+    L.zones = ZONES; L.zone = new Uint8Array(WIDE * HIGH); L.road = new Uint8Array(WIDE * HIGH);
+    // First everything is closed: rock on the borders, and rock, wood or water inside a domain.
     for (let y = 0; y < HIGH; y++) for (let x = 0; x < WIDE; x++) {
-      const i = y * WIDE + x, z = zoneOf(x, y), Z = ZONES[z], n = noise((x - HX) / 6 + 9, (y - HY) / 6 + 200) * 0.7 + noise((x - HX) / 2.5, (y - HY) / 2.5 + 240) * 0.3;
-      const shore = Math.min(x, y, WIDE - 1 - x, HIGH - 1 - y) - noise(x / 11, y / 11) * 13;
+      const i = y * WIDE + x, [z, border] = zoneOf(x, y), Z = ZONES[z], shore = Math.min(x, y, WIDE - 1 - x, HIGH - 1 - y) - noise(x / 11, y / 11) * 8;
       L.zone[i] = z; L.ground[i] = Z.ground;
-      if (shore < 3 || Math.abs(x - river(y)) < 3) L.kind[i] = WATER;
-      else if (n < Z.wood || hash(x * 7, y * 3) < 0.03) L.kind[i] = n < Z.wood - 0.06 || n >= Z.wood ? TREE : hash(x, y) < 0.75 ? TREE : 0;
-      const m = noise(x / 9 + 30, y / 9 + 11);
-      if (L.kind[i] !== WATER && ((Z.id === "swamp" && m < 0.27) || (Z.id === "ash" && m < 0.18))) L.kind[i] = WATER;
-      if (L.kind[i] !== WATER && ((Z.id === "ash" && m > 0.72) || (Z.id === "desert" && m > 0.8))) L.kind[i] = ROCK;
-      // clearings, so that forests stay walkable
-      if (L.kind[i] === TREE && noise(x / 7 + 70, y / 7 + 20) > 0.56) L.kind[i] = 0;
-    }
-    const all = sites(rnd);
-    // hubs lead to the old crossroads
-    L.ox = HX; L.oy = HY;
-    L.way([[58, 35], [52, 43], [46, 54], [3, 53]], 1.4, DIRT); L.way([[62, 43], [78, 44], [95, 44]], 1.4, DIRT); L.way([[18, 24], [20, 14]], 1, DIRT); L.way([[56, 24], [72, 20], [95, 12]], 1.2, DIRT);
-    L.ox = L.oy = 0;
-    roads(L, all);
-    L.ox = HX; L.oy = HY; heart(L); L.ox = L.oy = 0;
-    const used = {};
-    for (const q of all) {
-      const Z = ZONES[q.z], id = `${Z.id}-${q.n}`, lead = q.gates[0], M = MONSTERS;
-      L.ox = q.x; L.oy = q.y;
-      BUILD[Z.build](L, q.gates, q.boss);
-      const crew = q.boss ? [Z.camp[0], Z.camp[1]] : Z.camp.slice(0, 3 + ((q.n + q.z) % (Z.camp.length - 1))), spots = [];
-      const free = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => L.get(x + a, y + b) === 0) && !spots.some(([a, b]) => Math.hypot(a - x, b - y) < 3);
-      const spot = (r0, r1) => { for (let k = 0; k < 400; k++) { const a = rnd() * 6.283, r = r0 + rnd() * (r1 - r0), x = Math.round(Math.cos(a) * r), y = Math.round(Math.sin(a) * r * 0.8); if (free(x, y)) { spots.push([x, y]); return [x, y]; } } return [0, 1]; };
-      const far = [Math.round(-Math.cos(lead) * 6), Math.round(-Math.sin(lead) * 5)]; // the chest lies at the back
-      let box = null;
-      for (let r = 0; r < 6 && !box; r++) for (let j = -r; j <= r && !box; j++) for (let i = -r; i <= r && !box; i++) if (free(far[0] + i, far[1] + j)) box = [far[0] + i, far[1] + j];
-      box = box || spot(3, 7); spots.push(box);
-      L.thing("chest", box[0], box[1], { id: q.boss ? "boss-" + Z.id : id, loot: { runes: q.boss && Z.rune ? [Z.rune] : [], gear: [q.boss ? Z.id : null], level: q.boss ? Z.level[1] : Z.level[0] + q.n, q: q.boss ? 3 : 1 } });
-      if (q.boss) L.pack(Z.boss, [spot(1, 5)]);
-      for (const c of crew) L.pack(c, [spot(2, 7)]);
-      L.ox = L.oy = 0;
-      L.places.push([q.boss ? { graves: "The Lich's barrow", stronghold: "The Warlord's hold", nest: "The Queen's nest", trolls: "The Troll king's hall", outpost: "The Golden court", temple: "Asterion's temple", pit: "The Dragon's lair" }[Z.build] : Z.site, q.x - 13, q.y - 11, q.x + 14, q.y + 12, q.boss]);
-      if (!used[Z.id]) { // the first camp of a zone has a waystone a little way down the road
-        used[Z.id] = true;
-        let at = null;
-        for (let d = 17; d < 30 && !at; d++) for (const o of [2.4, -2.4, 3.4, -3.4]) { const x = Math.round(q.x + Math.cos(lead) * d - Math.sin(lead) * o), y = Math.round(q.y + Math.sin(lead) * d + Math.cos(lead) * o); if (!at && L.get(x, y) !== WATER && x > 6 && y > 6) at = [x, y]; }
-        const [x, y] = at; L.way([[x + 0.5, y + 1.5], [q.x + Math.cos(lead) * 20, q.y + Math.sin(lead) * 20]], 1.6); L.rect(x - 1, y - 1, 3, 4, 0);
-        L.thing("waystone", x, y, { id: Z.id });
+      if (shore < 2) { L.kind[i] = WATER; L.zone[i] = 0; continue; }
+      if (!z) { // the valley is open, with a wood in the north and copses along the cliffs
+        const e = inVale(x, y), n = noise(x / 6 + 9, y / 6 + 200) * 0.7 + noise(x / 2.5, y / 2.5 + 240) * 0.3;
+        if (e > 1) L.kind[i] = ROCK;
+        else if (n < (y < 143 ? 0.5 : 0.3) - (e < 0.6 && y > 143 ? 0.14 : 0) + (e > 0.86 ? 0.16 : 0)) L.kind[i] = TREE;
+        continue;
       }
+      const ridge = border < 13 + noise(x / 7, y / 7 + 30) * 6, fill = DOMAINS[Z.id].fill;
+      L.kind[i] = ridge ? ROCK : fill === ROCK && (Z.id === "ash" ? noise(x / 7, y / 7 + 90) < 0.34 : false) ? WATER : fill;
+      if (fill === WATER && !ridge && noise(x / 4 + 20, y / 4) < 0.3) L.kind[i] = TREE;
     }
-    // Loners between the camps: few, and never close together.
-    const lone = L.spawns.map((q) => q), can = reach(L, HX + 58, HY + 35);
-    for (let k = 0; k < 2600; k++) {
-      const x = Math.floor(10 + rnd() * (WIDE - 20)), y = Math.floor(10 + rnd() * (HIGH - 20)), z = L.zone[y * WIDE + x], Z = ZONES[z];
-      if (!can[y * WIDE + x] || (!z && x > HX && x < HX + 96 && y > HY && y < HY + 64) || lone.some((q) => Math.hypot(q.x - x, q.y - y) < 27)) continue;
-      const type = Z.wild[Math.floor(rnd() * Z.wild.length)];
-      L.pack(type, rnd() < 0.25 && can[y * WIDE + x + 1] ? [[x, y], [x + 1, y]] : [[x, y]]);
-      lone.push({ x, y });
-    }
-    // Whatever the roads could not reach after all is left out.
+    const river = (pts, wide) => { const line = winding(pts, 7); for (let k = 1; k < line.length; k++) { const [a, b] = line[k - 1], [c, d] = line[k]; for (let t = 0; t < 1; t += 0.08) L.blob(a + (c - a) * t, b + (d - b) * t, wide, wide, WATER); } };
+    // Then the places are opened, the river finds its way, and ways are cut between them.
+    for (const id in DOMAINS) for (const q of DOMAINS[id].rooms) L.blob(q.at[0], q.at[1], q.r[0], q.r[1], 0);
+    for (const id in DOMAINS) roam(L, DOMAINS[id], ZONES.findIndex((Z) => Z.id === id), rnd, side);
+    river(PLACES.RIVER, 2.5); L.blob(240, 199, 13, 7, WATER);
+    for (const p of PLACES.ROADS) L.way(winding(p, 3), 1.5, DIRT);
+    const cut = (Z, D, p, wide) => L.way(winding(p, 6), wide, D.path, Z.id === "ash" ? ASH : undefined);
+    ZONES.forEach((Z, z) => { if (z) { const D = DOMAINS[Z.id]; D.rooms.forEach((q) => (q.ways = [])); for (const [a, b, ...bends] of D.links) { const p = [D.rooms[a].at, ...bends, D.rooms[b].at]; cut(Z, D, p, Z.id === "spider" ? 1.4 : 1.9); D.rooms[a].ways.push(p[1]); D.rooms[b].ways.push(p[p.length - 2]); } } });
+    for (const [a, i, b, j, ...bends] of PLACES.PASSES) cut(ZONES[1], { path: DIRT }, [DOMAINS[a].rooms[i].at, ...bends, DOMAINS[b].rooms[j].at], 1.8);
+    for (const [x, y, w, h] of [[36, 244, 5, 4], [44, 224, 5, 3], [205, 228, 6, 12]]) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (L.road[j * WIDE + i] && !L.kind[j * WIDE + i]) L.ground[j * WIDE + i] = STAIRS; // steps up the steep parts
+
+    for (const id in DOMAINS) wrinkle(L, DOMAINS[id], ZONES.findIndex((Z) => Z.id === id));
+    L.ox = TOWN.x; L.oy = TOWN.y; PLACES.town(L); L.ox = L.oy = 0;
+    L.safe = [TOWN.x, TOWN.y, TOWN.x + TOWN.w, TOWN.y + TOWN.h]; L.places.push(["Lindenford", ...L.safe]);
+    PLACES.valley(L, rnd);
+    ZONES.forEach((Z, z) => { if (z) DOMAINS[Z.id].rooms.forEach((q, n) => { L.ox = q.at[0]; L.oy = q.at[1]; if (/smelter|barracks/.test(q.do)) L.blob(0, 0, q.r[0], q.r[1], null, CAVE); PLACES.DO[q.do](L, q, rnd); settle(L, Z, q, n, rnd); }); });
+    L.ox = L.oy = 0;
+    for (const q of side) pocket(L, q, rnd);
+    // Anyone or anything that can't be reached is left out.
+    const can = reach(L, Math.floor(W.DOOR[0]), Math.floor(W.DOOR[1]) + 1);
+    for (let i = 0; i < can.length; i++) if (!can[i] && !L.kind[i]) { const Z = ZONES[L.zone[i]]; L.kind[i] = L.zone[i] && DOMAINS[Z.id].fill === ROCK ? ROCK : TREE; } // hollows nobody can get to close up
+    L.things = L.things.filter((t) => { const i = Math.floor(t.y) * WIDE + Math.floor(t.x); if (t.type !== "chest" || [i - 1, i + 1, i - WIDE, i + WIDE].some((j) => can[j])) return true; L.kind[i] = ROCK; return false; });
     L.spawns = L.spawns.filter((q) => can[Math.floor(q.y) * WIDE + Math.floor(q.x)]);
+    heights(L);
     return L;
   };
+
+  // Opens the wild land around the places: hollows beside them and wider ground along the ways, but
+  // never through to a place that has no way there. Places marked `shut` keep their walls.
+  function roam(L, D, z, rnd, side) {
+    const R = D.rooms, tied = R.map((_, i) => new Set([i])), SHUT = (q) => q.shut || q.d === 1;
+    for (const [a, b] of D.links) { tied[a].add(b); tied[b].add(a); }
+    const edge = (q, x, y) => Math.hypot((x - q.at[0]) / q.r[0], (y - q.at[1]) / q.r[1]) * Math.min(...q.r) - Math.min(...q.r);
+    const may = (x, y, ok) => {
+      if (x < 4 || y < 4 || x >= L.w - 4 || y >= L.h - 4 || L.zone[y * L.w + x] !== z || zoneOf(x, y)[1] < 7) return false;
+      const all = R.map((q) => edge(q, x, y)); let mine = 1e9, other = 1e9;
+      all.forEach((d, i) => { if (ok.has(i)) mine = Math.min(mine, d); else other = Math.min(other, d - (SHUT(R[i]) ? 8 : 0)); });
+      return other - mine > 3 && other > 4;
+    };
+    const dig = (cx, cy, rx, ry, ok) => { for (let y = Math.floor(cy - ry * 1.3); y <= cy + ry * 1.3; y++) for (let x = Math.floor(cx - rx * 1.3); x <= cx + rx * 1.3; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 0.65 + noise(x / 4, y / 4) * 0.7 && may(x, y, ok)) L.set(x, y, 0); };
+    for (const [a, b, ...bends] of D.links) if (!SHUT(R[a]) && !SHUT(R[b])) {
+      const line = winding([R[a].at, ...bends, R[b].at], 6), ok = new Set([a, b]);
+      line.forEach(([x, y], k) => { const r = 2.5 + noise(k * 0.7 + a * 5, b * 7) * 6; dig(x + (rnd() - 0.5) * 6, y + (rnd() - 0.5) * 6, r * 1.2, r, ok); });
+    }
+    R.forEach((q, i) => { if (!SHUT(q)) for (let k = 0, turn = rnd() * 6; k < 6; k++) {
+      const a = turn + k * 1.05 + rnd() * 0.5, s = 4 + rnd() * 4.5, x = q.at[0] + Math.cos(a) * (q.r[0] + s * 0.7), y = q.at[1] + Math.sin(a) * (q.r[1] + s * 0.7);
+      if (!may(Math.round(x), Math.round(y), tied[i])) continue;
+      dig(x, y, s * 1.35, s, tied[i]); side.push({ x: Math.round(x), y: Math.round(y), r: s, z, q });
+    } });
+  }
+  // Land is never flat: ridges, thickets, ponds or lava run through the wild parts, so you walk through
+  // valleys and around things instead of over an open field. Roads and the places themselves stay clear.
+  const WRINKLES = { // [what, how long the folds are, how thick], tried in turn
+    moor: [[ROCK, 12, 0.075], [WATER, 9, 0.03, 60], [TREE, 5, 0.05, 20]], fields: [[ROCK, 11, 0.12], [ROCK, 5, 0.05, 40]], spider: [[TREE, 7, 0.13], [TREE, 4, 0.05, 30]],
+    swamp: [[WATER, 9, 0.15], [TREE, 5, 0.08, 50]], elf: [[TREE, 8, 0.1], [WATER, 15, 0.022, 70], [TREE, 4, 0.05, 30]], desert: [[ROCK, 13, 0.085], [ROCK, 6, 0.04, 40]], ash: [[ROCK, 11, 0.07], [WATER, 10, 0.055, 60]],
+  };
+  function wrinkle(L, D, z) {
+    const Z = ZONES[z];
+    for (let y = 3; y < L.h - 3; y++) for (let x = 3; x < L.w - 3; x++) {
+      const i = y * L.w + x;
+      if (L.zone[i] !== z || L.kind[i]) continue;
+      let clear = 0; for (const [a, b] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) clear |= L.road[i + b * L.w + a];
+      if (clear || D.rooms.some((q) => ((x - q.at[0]) / q.r[0]) ** 2 + ((y - q.at[1]) / q.r[1]) ** 2 < (q.shut || q.d === 1 ? 1.6 : 0.62))) continue;
+      for (const [kind, long, thick, off] of WRINKLES[Z.id]) if (Math.abs(noise(x / long + (off || 0), y / long + z * 9) * 0.8 + noise(x / 4, y / 4 + 77) * 0.2 - 0.5) < thick) { L.kind[i] = kind; break; }
+    }
+  }
+  // What a hollow beside a place holds: growth, and now and then a loner or something left behind.
+  const GROWS = { moor: ["rock", "tree", "menhir", "tree"], fields: ["rock", "rock", "skulls", "spike"], spider: ["tree", "stump", "cocoon", "tree"], swamp: ["reeds", "tree", "stump", "reeds"], elf: ["tree", "bloom", "bloom", "tree"], desert: ["rock", "tree", "rock", "column"], ash: ["spike", "tree", "rock", "spike"] };
+  function pocket(L, p, rnd) {
+    const Z = ZONES[p.z], level = Math.round(Z.level[0] + (Z.level[1] - Z.level[0]) * p.q.d), free = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => L.get(x + a, y + b) === 0 && !L.onRoad(x + a, y + b)) && !PLACES.DOMAINS[Z.id].rooms.some((q) => (q.shut || q.d === 1) && ((x - q.at[0]) / q.r[0]) ** 2 + ((y - q.at[1]) / q.r[1]) ** 2 < 1.9);
+    const spot = () => { for (let k = 0; k < 40; k++) { const x = Math.round(p.x + (rnd() * 2 - 1) * p.r * 1.3), y = Math.round(p.y + (rnd() * 2 - 1) * p.r); if (free(x, y)) return [x, y]; } return null; };
+    for (let k = 0; k < p.r * 0.8; k++) { const at = spot(), t = GROWS[Z.id][Math.floor(rnd() * 4)]; if (at) t === "tree" ? L.set(at[0], at[1], TREE) : L.prop(t, at[0], at[1]); }
+    const far = L.spawns.every((s) => Math.hypot(s.x - p.x, s.y - p.y) > 11), at = spot(), luck = rnd();
+    if (at && far && luck < 0.4) L.pack(PLACES.DOMAINS[Z.id].wild, [at], level);
+    else if (at && luck > 0.86) L.thing("chest", at[0], at[1], { id: `${Z.id}-side-${p.x}-${p.y}`, loot: { runes: [], gear: [null], level, q: 1 } });
+  }
+
+  // Who lives in a place, and what lies there to find.
+  function settle(L, Z, q, n, rnd) {
+    const D = PLACES.DOMAINS[Z.id], [rx, ry] = q.r, boss = q.d === 1, level = Math.round(Z.level[0] + (Z.level[1] - Z.level[0]) * q.d), spots = [];
+    const free = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => L.get(x + a, y + b) === 0) && !spots.some(([a, b]) => Math.hypot(a - x, b - y) < 2.4);
+    const spot = (cx, cy, r) => { for (let k = 0; k < 300; k++) { const a = rnd() * 6.283, d = Math.sqrt(rnd()) * (r + k / 40), x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d * 0.75); if (free(x, y)) { spots.push([x, y]); return [x, y]; } } return null; };
+    // the side that lies furthest from the ways in
+    let gx = 0, gy = 0;
+    for (const [x, y] of q.ways) { const l = Math.hypot(x - q.at[0], y - q.at[1]) || 1; gx -= (x - q.at[0]) / l; gy -= (y - q.at[1]) / l; }
+    const l = Math.hypot(gx, gy) || 1, back = [(gx / l) * rx * 0.55, (gy / l) * ry * 0.5];
+    if (!q.d) { const at = spot(back[0] * 0.5, back[1] * 0.5, 4); L.thing("waystone", at[0], at[1], { id: Z.id }); }
+    else {
+      const at = boss ? spot(...{ labyrinth: [3, 3], court: [-8, 2], lair: [-6, -2], tomb: [7, -4] }[q.do] || [back[0], back[1]], 3) : spot(back[0], back[1], 3);
+      L.thing("chest", at[0], at[1], { id: boss ? "boss-" + Z.id : `${Z.id}-${n}`, loot: { runes: boss && Z.rune ? [Z.rune] : [], gear: [boss ? Z.id : null], level, q: boss ? 3 : q.d >= 0.6 ? 2 : 1 } });
+    }
+    const crew = D.who.filter(([d]) => q.d >= d).pop()[1];
+    if (boss) L.pack(Z.boss, [spot(0, 0, 3)]);
+    // They stand in groups of two or three, so a place is a few fights and not one.
+    const list = boss ? crew.slice(0, 2) : crew, groups = Math.ceil(list.length / 3), turn = rnd() * 6;
+    list.forEach((c, k) => { const a = turn + ((k % groups) * 6.283) / groups, at = spot(Math.cos(a) * rx * 0.45, Math.sin(a) * ry * 0.4, 2.5); if (at) L.pack(c, [at], level); });
+    if (q.maze) q.maze.forEach((at, k) => { if (free(...at)) L.pack(k % 3 ? "minotaur" : "priest", [at], level - 2); });
+    const NAMES = { x0: q.at[0] - rx - 1, y0: q.at[1] - ry - 1, x1: q.at[0] + rx + 2, y1: q.at[1] + ry + 2 };
+    L.places.push([q.n, NAMES.x0, NAMES.y0, NAMES.x1, NAMES.y1, boss]);
+  }
+  // Mountains rise in steps, further from where you walk.
+  function heights(L) {
+    const far = new Uint8Array(L.w * L.h).fill(99), line = [];
+    L.kind.forEach((k, i) => { if (k !== ROCK) { far[i] = 0; line.push(i); } });
+    for (let k = 0; k < line.length; k++) { const i = line[k], x = i % L.w, d = far[i] + 1; if (d > 7) break; for (const j of [x ? i - 1 : -1, x < L.w - 1 ? i + 1 : -1, i - L.w, i + L.w]) if (j >= 0 && j < far.length && far[j] > d) { far[j] = d; line.push(j); } }
+    L.kind.forEach((k, i) => { if (k === ROCK) { const d = far[i] + (noise((i % L.w) / 4, Math.floor(i / L.w) / 4 + 50) - 0.5) * 2; if (d > 6) L.kind[i] = CROWN; else if (d > 3) L.kind[i] = PEAK; } });
+  }
   function reach(L, x, y) {
     const seen = new Uint8Array(L.w * L.h), line = [y * L.w + x];
     seen[line[0]] = 1;

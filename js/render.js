@@ -366,7 +366,7 @@
     }
     if (p.state === "drink") { const up = clamp(p.t / 14); dot(x - 0.12, y - 0.55 - up * 0.35, 4, 6, "#2b2233"); dot(x - 0.06, y - 0.42 - up * 0.35, 2, 3, "#ff5a36"); }
     if (world && i && p.hp < p.kit.hp) { // health of a monster that has been hurt
-      const T = Spell.World.MONSTERS[world.mobs[i].type], big = T.boss, w = big ? 34 : 22, up = 0.35 + 1.5 * tall(i);
+      const T = world.mobs[i].T, big = T.boss, w = big ? 34 : 22, up = 0.35 + 1.5 * tall(i);
       dot(x - w / 32, y - up, w, 5, "#2b2233"); dot(x - w / 32 + 1 / 16, y - up + 1 / 16, w - 2, 3, "#5a4a5e");
       dot(x - w / 32 + 1 / 16, y - up + 1 / 16, Math.max(1, Math.round((w - 2) * clamp(p.hp / p.kit.hp))), 3, "#dc4540");
     }
@@ -523,7 +523,7 @@
     screen.font = `400 ${Math.max(20, Math.round(U * 0.6))}px "Jersey 20", monospace`;
     const foe = world && s.players[0].target;
     if (foe && !s.players[foe].off) { // who you are up against
-      const T = Spell.World.MONSTERS[world.mobs[foe].type], q = toScreen(pos[foe].x, pos[foe].y), x = Math.round(q.x), y = Math.round(q.y - U * (0.55 + 1.5 * tall(foe))), risky = T.level > world.H.level + 3, label = `${T.name}, level ${T.level}`;
+      const T = world.mobs[foe].T, q = toScreen(pos[foe].x, pos[foe].y), x = Math.round(q.x), y = Math.round(q.y - U * (0.55 + 1.5 * tall(foe))), risky = T.level > world.H.level + 3, label = `${T.name}, level ${T.level}`;
       screen.font = `400 ${Math.max(15, Math.round(U * 0.42))}px "Jersey 20", monospace`; screen.lineWidth = 5; screen.strokeStyle = "#2b2233"; screen.fillStyle = risky ? "#ff9a7a" : T.boss ? "#ffd257" : "#fff6dc";
       screen.strokeText(label, x, y); screen.fillText(label, x, y);
       const weak = T.res ? Math.min(...T.res) : 0; // what to bring against it
